@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -581,9 +582,9 @@ fun FollowsYou(state: androidx.compose.foundation.lazy.LazyListState, count: Int
     LaunchedEffect(key, sent) { if (count > 0) state.scrollToItem(count - 1, Int.MAX_VALUE) }
 }
 
-/** The ↓ over a chat's bottom while there's more below what's on screen. */
+/** The ↓ over a chat's bottom while there's more below what's on screen; it says so when what's below waits for a tap ([asks]). */
 @Composable
-fun androidx.compose.foundation.layout.BoxScope.ToEnd(state: androidx.compose.foundation.lazy.LazyListState, count: Int) {
+fun androidx.compose.foundation.layout.BoxScope.ToEnd(state: androidx.compose.foundation.lazy.LazyListState, count: Int, asks: Boolean = false) {
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     androidx.compose.animation.AnimatedVisibility(
@@ -592,16 +593,20 @@ fun androidx.compose.foundation.layout.BoxScope.ToEnd(state: androidx.compose.fo
         enter = androidx.compose.animation.fadeIn(),
         exit = androidx.compose.animation.fadeOut(),
     ) {
-        Box(
+        Row(
             Modifier
-                .size(40.dp)
+                .height(40.dp)
+                .widthIn(min = 40.dp)
                 .clip(CircleShape)
-                .background(colors.surfaceContainerHighest)
-                .border(1.dp, colors.outlineVariant, CircleShape)
-                .clickable { scope.launch { state.animateScrollToItem(count - 1, Int.MAX_VALUE) } },
-            contentAlignment = Alignment.Center,
+                .background(if (asks) colors.primary else colors.surfaceContainerHighest)
+                .border(1.dp, if (asks) colors.primary else colors.outlineVariant, CircleShape)
+                .clickable { scope.launch { state.animateScrollToItem(count - 1, Int.MAX_VALUE) } }
+                .padding(horizontal = if (asks) 16.dp else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Ic(R.drawable.ic_arrow_up, "To the end", Modifier.size(20.dp).rotate(180f), colors.onSurface)
+            if (asks) Text("Needs your OK", color = colors.onPrimary, style = MaterialTheme.typography.labelLarge)
+            Ic(R.drawable.ic_arrow_up, "To the end", Modifier.size(20.dp).rotate(180f), if (asks) colors.onPrimary else colors.onSurface)
         }
     }
 }

@@ -52,8 +52,8 @@ class ToolCall(id: String, name: String, arguments: String = "") {
     var browser by mutableStateOf(false)
     /** A write_file whose content is left out of what the model is sent (an older version, or a full context). */
     var cut by mutableStateOf(false)
-    /** It waits for a tap only because the chat read email (see [Tools.outward]): its card says so. */
-    var guarded by mutableStateOf(false)
+    /** It waits for a tap only because the chat read this ("your email", "your notifications"; see [Tools.outward]): its card says so. */
+    var guarded by mutableStateOf<String?>(null)
     /** The browser's page when it was done, which its card's button opens (the browser may be elsewhere by then). */
     var page by mutableStateOf<String?>(null)
     /** A save_artifact of a page from someone else: what the user is asked first. */
@@ -659,12 +659,12 @@ object Tools {
         }
     }
 
-    /** One line for the card (with why it asks, when it's only because the chat read email). */
+    /** One line for the card (with why it asks, when it's only because of what the chat read). */
     fun describe(call: ToolCall): String = if (call.leaving && call.state == ToolCall.State.Confirm) {
         val a = call.args
-        "This chat is on a local model, and ${call.chosen?.text} runs in the cloud. It would get this:\n\n" + a.optString(if (call.name == "agent") "task" else "brief") + if (call.guarded) "\n\nThis chat read your email: check that nothing private goes out." else ""
+        "This chat is on a local model, and ${call.chosen?.text} runs in the cloud. It would get this:\n\n" + a.optString(if (call.name == "agent") "task" else "brief") + (call.guarded?.let { "\n\nThis chat read $it: check that nothing private goes out." } ?: "")
     } else
-        (call.install?.text?.takeIf { call.state == ToolCall.State.Confirm } ?: line(call)) + if (call.guarded && call.state == ToolCall.State.Confirm) "\nThis chat read your email: check that nothing private goes out." else ""
+        (call.install?.text?.takeIf { call.state == ToolCall.State.Confirm } ?: line(call)) + (call.guarded?.takeIf { call.state == ToolCall.State.Confirm }?.let { "\nThis chat read $it: check that nothing private goes out." } ?: "")
 
     private fun line(call: ToolCall): String {
         val a = call.args
@@ -798,8 +798,18 @@ object Tools {
     /** The tools that read email, which anyone can have written to steer the model. */
     val mailReading = setOf("search_email", "read_email")
 
+    /** The one that reads the notifications: a message anyone sends shows there too, beside login codes. */
+    const val NOTES = "read_notifications"
+
     /**
-     * What sends something to the web: once a chat read email, these wait for the user's tap, so a mail
+     * What a chat read that others wrote and that holds private things, in words, or null: what reaches the web
+     * asks first from then on. For notifications, unless the user turned that off (Settings → Tools).
+     */
+    fun wary(mail: Boolean, notes: Boolean, p: Settings = Prefs.current): String? =
+        listOfNotNull("your email".takeIf { mail }, "your notifications".takeIf { notes && p.guardNotes }).takeIf { it.isNotEmpty() }?.joinToString(" and ")
+
+    /**
+     * What sends something to the web: once a chat read email or notifications, these wait for the user's tap, so a mail
      * can't have the model send the user's mail (or anything else) to an address of its choosing.
      * A page the model opens can fetch the web itself, so opening and saving its pages count too.
      */
@@ -848,8 +858,8 @@ object Tools {
     /**
      * Runs a call (asking first when [needsConfirm]) and returns what to tell the model. [unattended] (a
      * scheduled run): nobody can confirm, so whatever needs it isn't done. [confirmed]: the user already
-     * said yes (in an artifact), with this context to run it with. [mail]: the chat read email, so what
-     * reaches the web asks first too ([outward]). [local]: what it gives stays with local models ([refusal]);
+     * said yes (in an artifact), with this context to run it with. [mail], [notes]: the chat read email, or the
+     * notifications, so what reaches the web asks first too ([wary], [outward]). [local]: what it gives stays with local models ([refusal]);
      * [on]: the server and model that called it, which an agent goes to as well. [termux]: what the chat's
      * commands share; null where there are none (a page). [chat]: the one that called it.
      */
@@ -858,6 +868,7 @@ object Tools {
         unattended: Boolean = false,
         confirmed: Context? = null,
         mail: Boolean = false,
+        notes: Boolean = false,
         history: List<Msg> = emptyList(),
         local: Boolean,
         on: Pair<Server, String>? = null,
@@ -904,17 +915,19 @@ object Tools {
         // What the chat holds goes with the task or the brief: from a local model to the cloud, the user says so.
         val abroad = call.name != "schedule_task" && call.chosen?.local == false
         call.leaving = abroad && (on?.let(Local::of) == true || chat?.lastLocal == true)
-        // The user's yes to all of a chat's (or an agent's) commands ends once it read email; a scheduled run never has one.
-        val free = call.name == "termux" && termux?.free == true && !mail && !unattended && Termux.granted(app)
-        call.session = termux.takeIf { call.name == "termux" && !mail && !unattended }
-        call.guarded = mail && (call.name == "termux" || abroad && call.chosen?.to != on || (call.name in outward && !needsConfirm(call)))
-        val ask = (needsConfirm(call) && !free) || call.guarded || call.leaving || call.install != null || call.skill != null
+        val wary = wary(mail, notes)
+        // The user's yes to all of a chat's (or an agent's) commands ends once it read email or notifications; a scheduled run never has one.
+        val free = call.name == "termux" && termux?.free == true && wary == null && !unattended && Termux.granted(app)
+        call.session = termux.takeIf { call.name == "termux" && wary == null && !unattended }
+        call.guarded = wary.takeIf { call.name == "termux" || abroad && call.chosen?.to != on || (call.name in outward && !needsConfirm(call)) }
+        val ask = (needsConfirm(call) && !free) || call.guarded != null || call.leaving || call.install != null || call.skill != null
         if (confirmed != null) {
             context = confirmed
-        } else if (call.guarded && unattended) {
+        } else if (call.guarded != null && unattended) {
             call.state = ToolCall.State.Declined
-            return "Not done: this run read email, and after that, what reaches the web needs the user's OK (a mail could ask you to send things out), " +
-                "with nobody here to give it. Answer with what you have, and tell the user what you couldn't do."
+            return "Not done: this run read ${if (mail) "email" else "notifications"}, and after that, what reaches the web needs the user's OK (a message could ask you to send things out), " +
+                "with nobody here to give it. Answer with what you have, and tell the user what you couldn't do." +
+                if (mail) "" else " They can turn this off in Settings → Tools, under Read notifications."
         } else if (ask && unattended && call.name != "remind") {
             call.state = ToolCall.State.Declined
             return "Not done: this is a scheduled run, with nobody there to confirm it. Tell the user what to do instead."
@@ -940,10 +953,10 @@ object Tools {
             val result = when {
                 call.name == "agent" && beside -> {
                     val to = call.chosen?.to ?: if (call.args.optBoolean("local")) Local.pick(on) else on ?: Gateway.target()
-                    left(Background.agent(chat!!.id, call.args.optString("task"), to, mail, local && Local.of(to), call.chosen?.effort))
+                    left(Background.agent(chat!!.id, call.args.optString("task"), to, mail, notes, local && Local.of(to), call.chosen?.effort))
                 }
                 call.name == "termux" && beside -> left(Background.termux(chat!!.id, call.args.optString("command"), call.args.optInt("seconds", Background.SECONDS), termux!!.folder, local))
-                call.name == "agent" -> agent(call, unattended, mail, local, on)
+                call.name == "agent" -> agent(call, unattended, mail, notes, local, on)
                 call.name == "wait" -> waited(call, chat)
                 call.skill != null -> SkillGallery.use(call.skill!!, chat?.id ?: throw IllegalStateException("a skill is used in a chat"))
                 else -> execute(context, call, unattended, history, termux, on)
@@ -988,6 +1001,7 @@ object Tools {
                 if (w.local && chat?.answeringOn?.let(Local::of) == false) throw IllegalStateException("job ${w.id} ended, but what came of it is for a local model")
                 Background.taken(listOf(w))
                 if (w.mailed) chat?.mailed = true
+                if (w.noted) chat?.noted = true
                 w.result.orEmpty()
             }
             call.skipped -> "The user skipped the wait: go on without it, and don't wait for job ${w.id} again. It hasn't said it's done yet, but they may have seen that it is; look for what it made if you need it. You'll be given what comes of it."
@@ -997,12 +1011,12 @@ object Tools {
     }
 
     /** Runs an agent's conversation to its answer; stopping the answer that started it stops the agent too. */
-    private suspend fun agent(call: ToolCall, unattended: Boolean, mail: Boolean, local: Boolean, on: Pair<Server, String>?): String = withContext(Dispatchers.Main) {
+    private suspend fun agent(call: ToolCall, unattended: Boolean, mail: Boolean, notes: Boolean, local: Boolean, on: Pair<Server, String>?): String = withContext(Dispatchers.Main) {
         // The one it names, else the chat's, whatever is picked meanwhile; or a local one, when asked for.
         val to = call.chosen?.to ?: if (call.args.optBoolean("local")) Local.pick(on) else on
         // Its task may carry what a mail said: it keeps to the same rule. Its report goes back to the chat's model:
         // when that one is in the cloud, a local agent gets no local-only tools either.
-        val c = Conversation(Task.Agent).also { it.unattended = unattended; it.mailed = mail; it.pinned = to; it.effort = call.chosen?.effort; it.reportsToCloud = !local }
+        val c = Conversation(Task.Agent).also { it.unattended = unattended; it.mailed = mail; it.noted = notes; it.pinned = to; it.effort = call.chosen?.effort; it.reportsToCloud = !local }
         call.agent = c
         try {
             c.send(Msg(Role.User, call.args.optString("task")))

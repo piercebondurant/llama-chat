@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.21
+
+- Notifications are guarded like email: once a chat has read them, what it sends to the web waits for your tap, so a
+  message from someone else can't have the model pass on a login code. It can be turned off in Settings → Tools, under
+  Read notifications. A scheduled task can't use the web after reading them, unless you turn this off.
+- When a card waits for your tap below what you see, the ↓ says "Needs your OK".
+- A connection lost in the middle of an answer is said in words.
+- The app says that a web search goes to Bing when DuckDuckGo gives nothing.
+
 ## 0.4.20
 
 - The model keeps its own thinking from one step to the next: when it uses tools, it goes on from what it worked out

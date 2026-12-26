@@ -546,7 +546,7 @@ private fun Sheet(vm: QuickModel, activity: QuickActivity) {
                             )
                         }
                     }
-                    ToEnd(listState, shown.size)
+                    ToEnd(listState, shown.size, shown.lastOrNull()?.asks == true)
                     }
                 }
 

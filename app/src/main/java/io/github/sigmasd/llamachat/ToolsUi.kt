@@ -159,6 +159,20 @@ fun ToolsScreen(close: () -> Unit) {
                                 label = { Text("Local only") },
                                 leadingIcon = if (local) ({ Ic(R.drawable.ic_check, null) }) else null,
                             )
+                            if (name == Tools.NOTES) {
+                                FilterChip(
+                                    selected = s.guardNotes,
+                                    onClick = { Prefs.update { it.copy(guardNotes = !it.guardNotes) } },
+                                    label = { Text("Then ask before using the web") },
+                                    leadingIcon = if (s.guardNotes) ({ Ic(R.drawable.ic_check, null) }) else null,
+                                )
+                                Text(
+                                    if (s.guardNotes) "Anyone can send you a message that tells the model to pass on what your notifications say, like a login code. Once a chat has read them, what it sends to the web waits for your tap. A scheduled task can't use the web after reading them."
+                                    else "A message someone sends you could make the model pass on what your notifications say, like a login code, without asking you.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (s.guardNotes) colors.outline else colors.error,
+                                )
+                            }
                             if (name == "termux") TermuxSetup()
                         }
                     }

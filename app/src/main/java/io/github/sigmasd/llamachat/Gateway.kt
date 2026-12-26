@@ -203,7 +203,22 @@ object Gateway {
         } catch (e: java.net.SocketTimeoutException) {
             held(s)
             throw GatewayError("${host(s)} didn't answer in time")
+        } catch (e: IOException) {
+            throw cut(s, e) ?: e
         }
+
+    /**
+     * What to say when a connection that was made broke, or null when [e] is something else: OkHttp's own words
+     * for it ("java.io.EOFException", "unexpected end of stream") say nothing to people.
+     */
+    internal fun cut(s: Server, e: IOException): GatewayError? {
+        val broke = when (e) {
+            is GatewayError, is java.net.NoRouteToHostException -> false
+            is java.io.EOFException, is java.net.SocketException, is java.net.ProtocolException, is java.net.SocketTimeoutException -> true
+            else -> Regex("^(unexpected end of stream|stream was reset)").containsMatchIn(e.message.orEmpty())
+        }
+        return if (broke) GatewayError("The connection to ${host(s)} was lost before the answer was done") else null
+    }
 
     /** Fails with what to allow when it's Android 17 that keeps the app from the local network: it only looks like a server that's off. */
     private suspend fun held(s: Server) {
@@ -277,7 +292,7 @@ object Gateway {
             } catch (e: GatewayError) {
                 throw e // the server's own words
             } catch (e: IOException) {
-                if (attempt == null) throw e
+                if (attempt == null) throw cut(s, e) ?: e
                 // Never reached: said at once, as before (it's off, or Tailscale is).
                 if (tries == 0 && !attempt.sent) friendly(s) { throw e }
                 if (tries == AGAIN.size) throw GatewayError("The connection to ${host(s)} was lost, and trying again didn't help. Is this phone's connection good enough?")

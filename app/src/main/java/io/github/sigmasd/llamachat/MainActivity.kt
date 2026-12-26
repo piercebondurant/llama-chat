@@ -439,7 +439,7 @@ private fun ChatScreen(vm: ChatModel, openSettings: () -> Unit, openReminders: (
                         )
                     }
                 }
-                ToEnd(listState, list.size)
+                ToEnd(listState, list.size, list.lastOrNull()?.asks == true)
                 }
             }
             // Other chats answering on the same server: they share its computer, so this answer comes slower.
@@ -1165,7 +1165,7 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
                 label = { Text("SearXNG address (optional)") }, singleLine = true,
                 placeholder = { Text("https://searx.example.org") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                supportingText = { Text("Empty: DuckDuckGo. Your own SearXNG needs “json” in its search formats.") },
+                supportingText = { Text("Empty: DuckDuckGo, or Bing when it gives nothing. Your own SearXNG needs “json” in its search formats.") },
             )
 
             HorizontalDivider()

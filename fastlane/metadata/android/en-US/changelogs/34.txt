@@ -1,0 +1,4 @@
+Once a chat has read your notifications, what it sends to the web waits for your tap, as with email. You can turn this off in Settings → Tools.
+When something waits for your tap below what you see, the arrow says "Needs your OK".
+A connection lost in the middle of an answer is said in plain words.
+The app says that a web search goes to Bing when DuckDuckGo gives nothing.

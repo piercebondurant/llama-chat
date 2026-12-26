@@ -48,6 +48,7 @@ object History {
         .put("name", c.name)
         .apply { if (c.named) put("named", true) }
         .put("mailed", c.mailed)
+        .apply { if (c.noted) put("noted", true) }
         .apply { if (c.fromLocal) put("fromLocal", true) }
         .apply { if (c.paused) put("paused", true) }
         .apply { c.model?.let { put(MODEL, JSONObject().put("server", it.server).put("model", it.model)) } }
@@ -102,6 +103,7 @@ object History {
             name = j.optString("name").takeIf { j.has("name") && !j.isNull("name") && it.isNotBlank() }?.let(Titles::kept)
             named = j.optBoolean("named") && name != null
             mailed = j.optBoolean("mailed")
+            noted = j.optBoolean("noted")
             fromLocal = j.optBoolean("fromLocal")
             paused = j.optBoolean("paused")
             val a = j.getJSONArray("messages")

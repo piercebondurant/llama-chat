@@ -16,9 +16,9 @@ class BackgroundTest {
         val w = back(Work(3, "c", Work.Kind.Termux, "nmap -sT x", 5L, 60, "key", local = true))
         assertTrue(w.running && w.local && w.on == null)
         assertEquals(listOf(3, "c", "nmap -sT x", 5L, 60, "key"), listOf(w.id, w.chat, w.what, w.at, w.seconds, w.key))
-        val a = back(Work(4, "c", Work.Kind.Agent, "find", 5L, on = ModelRef("http://pc/v1", "m"), reportsToCloud = true).apply { result = "done"; took = 9; mailed = true })
+        val a = back(Work(4, "c", Work.Kind.Agent, "find", 5L, on = ModelRef("http://pc/v1", "m"), reportsToCloud = true).apply { result = "done"; took = 9; mailed = true; noted = true })
         assertEquals(ModelRef("http://pc/v1", "m"), a.on)
-        assertTrue(!a.running && a.mailed && a.reportsToCloud && a.took == 9L)
+        assertTrue(!a.running && a.mailed && a.noted && a.reportsToCloud && a.took == 9L)
         assertNull(Work.from(JSONObject("{}")))
     }
 

@@ -82,6 +82,8 @@ data class Settings(
     val toolsOn: Set<String> = emptySet(),
     /** The tools only local models get ([Local]), by name. */
     val toolsLocal: Set<String> = emptySet(),
+    /** Once a chat read the notifications, what reaches the web waits for a tap, as after email ([Tools.run]). */
+    val guardNotes: Boolean = true,
     /** The local model last picked, and its server's address: what answers when only a local one may. */
     val localModel: String = "",
     val localServer: String = "",
@@ -163,6 +165,7 @@ fun settingsFrom(j: JSONObject): Settings {
         toolsOff = names(j, "toolsOff"),
         toolsOn = names(j, "toolsOn"),
         toolsLocal = names(j, "toolsLocal"),
+        guardNotes = j.optBoolean("guardNotes", d.guardNotes),
         localModel = j.optString("localModel"),
         localServer = j.optString("localServer"),
         pageModel = ref(j, "pageModel"),
@@ -196,6 +199,7 @@ fun Settings.toJson(): JSONObject = JSONObject()
     .put("toolsOff", org.json.JSONArray(toolsOff.sorted()))
     .put("toolsOn", org.json.JSONArray(toolsOn.sorted()))
     .put("toolsLocal", org.json.JSONArray(toolsLocal.sorted()))
+    .put("guardNotes", guardNotes)
     .put("localModel", localModel)
     .put("localServer", localServer)
     .put("pageModel", pageModel?.toJson())

@@ -63,7 +63,8 @@ Each server's models show up in the same picker, so one chat can use Claude and 
 - **Voice**: your server writes down what you say as you speak (`/v1/audio/transcriptions`; llamatop runs Cohere
   Transcribe on your PC, so your voice doesn't leave it), or the phone does.
 - **Gmail**: the model searches and reads your mail and saves attachments (read only, with an app password),
-  and drafts emails for you to send. Once a chat has read email, what it sends to the web waits for your tap.
+  and drafts emails for you to send. Once a chat has read email or notifications, what it sends to the web
+  waits for your tap.
 - **Web**: the model searches and reads pages, and drives a built-in browser for shops and script-built sites.
 - **Phone tools**: alarms, reminders, calendar, contacts, messages, maps, music, Do Not Disturb, notifications and your
   location. Actions that change something wait for you to tap.

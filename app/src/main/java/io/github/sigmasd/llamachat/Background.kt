@@ -53,6 +53,9 @@ class Work(
     /** An agent that read email: the chat keeps to that rule from then on. */
     var mailed = false
 
+    /** The same, for the notifications. */
+    var noted = false
+
     /** The agent at work, while it is; an unfinished one without it waits for the app to be opened. */
     var agent by mutableStateOf<Conversation?>(null)
 
@@ -62,7 +65,7 @@ class Work(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("chat", chat).put("kind", kind.name).put("what", what).put("at", at).put("seconds", seconds)
         .put("key", key).put("local", local).put("server", on?.server).put("model", on?.model).put("reportsToCloud", reportsToCloud)
-        .put("result", result).put("took", took).put("mailed", mailed).put("effort", effort)
+        .put("result", result).put("took", took).put("mailed", mailed).put("noted", noted).put("effort", effort)
 
     /** What the model gets: the output is quoted as such, as anyone may have written what a command printed. */
     fun report(): String = "[Background job $id ended after ${span(took)}: ${if (kind == Kind.Agent) "the agent" else "the command"} “$title”. " +
@@ -77,6 +80,7 @@ class Work(
                 result = j.opt("result") as? String
                 took = j.optLong("took")
                 mailed = j.optBoolean("mailed")
+                noted = j.optBoolean("noted")
             }
         }.getOrNull()
 
@@ -169,10 +173,10 @@ object Background {
     }
 
     /** Hands [task] to an agent on [to], which works beside the chat. */
-    suspend fun agent(chat: String, task: String, to: Pair<Server, String>, mail: Boolean, local: Boolean, effort: String? = null): Work = withContext(Dispatchers.Main.immediate) {
+    suspend fun agent(chat: String, task: String, to: Pair<Server, String>, mail: Boolean, notes: Boolean, local: Boolean, effort: String? = null): Work = withContext(Dispatchers.Main.immediate) {
         room()
         val w = add(Work(nextId(), chat, Work.Kind.Agent, task, System.currentTimeMillis(), local = local, on = ModelRef(to.first.baseUrl, to.second), reportsToCloud = !local, effort = effort))
-        val c = Conversation(Task.Agent).also { it.pinned = to; it.mailed = mail; it.reportsToCloud = !local; it.effort = effort }
+        val c = Conversation(Task.Agent).also { it.pinned = to; it.mailed = mail; it.noted = notes; it.reportsToCloud = !local; it.effort = effort }
         drive(w, c) { c.send(Msg(Role.User, task)) }
         w
     }
@@ -199,6 +203,7 @@ object Background {
                 go()
                 c.awaitIdle()
                 if (c.readMail) w.mailed = true
+                if (c.readNotes) w.noted = true
                 val answer = c.lastAnswer
                 // Out of sight, Android may have cut the network: it goes on when the app is opened.
                 if (answer?.error != null && !Answering.visible) return@launch

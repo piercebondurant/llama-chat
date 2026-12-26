@@ -37,8 +37,16 @@ Everything planned for 0.2.0 is in. What's left came up while building it:
 - Gmail: tried on the phone with a real account (Connect, search_email, read_email, a PDF attachment and its
   text, a web search after reading mail waiting for a tap). Not tried yet: draft_email, a scheduled run that
   reads mail, an agent or new_chat carrying the rule on.
-- `read_notifications` brings in text anyone can send (SMS, mail previews, chat messages), like email does, but
-  web tools don't ask first after it. Decide whether it should count as reading mail.
+- **Fewer tools for local models** (2026-12-26): a new chat sends about 9,200 tokens before the first word (46
+  tools about 8,500, the system prompt 740), some 25-30 s of reading for Muse on the PC, then cached. A setting in
+  Settings → Tools, "Local models get": Automatic (the default: the basic tools when the model's context is under
+  32K, all of them above), Basic, or All. Basic, about 2,700 tokens in all: web_search, read_page, remind,
+  set_alarm, set_timer, read_calendar, add_calendar_event, calculate, read_notifications, search_email,
+  read_email, read_contacts. The model is told what's off and where to turn it on; cloud models keep everything.
+  Then shorten the long descriptions, for every model: `write_file` (about 1,400 tokens) and the artifacts,
+  skills and agents group (about 2,500).
+- Calendar invites are text anyone can send too, like notifications; left unguarded on purpose (2026-12-26), as
+  a scheduled morning brief needs both the calendar and the web.
 - Snippets in search_email's list (the start of each mail's text), if the model reads too many mails to find one.
 - Desktop app (desktop/, built 2026-12-15): installed on the PC with `vp run install-app`. Since 2026-12-16 it
   has what Android has but the phone's own tools: chat search, files and notes, skills, scheduled tasks and
