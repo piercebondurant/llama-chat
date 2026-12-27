@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.24
+
+- What an artifact asks the AI is answered even if you leave the app or the screen turns off, like a chat's answer.
+  Closing the artifact still stops it.
+
 ## 0.4.23
 
 - The model tests its own pages in the background: a test runs out of sight, and the model goes on by itself when it ends,

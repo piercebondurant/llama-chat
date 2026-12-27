@@ -481,7 +481,7 @@ object Tools {
                     "the user can switch models, so get it again before each ask. A page can also fetch the web. " +
                     "Its scripts can use your tools too: await llamachat.tool(name, {arguments}) gives your result's text (remind, set_alarm, read_calendar, web_search, get_location…; " +
                     "it fails when not done), and what needs the user's OK asks them in the artifact. llamachat.notify(title, text) shows a notification now: " +
-                    "the web's Notification doesn't exist here, and an artifact is paused, its sound too, when the user leaves it or the screen turns off (unless they tick Keep running in the background in its menu on the Artifacts screen), so for later use the remind tool. " +
+                    "the web's Notification doesn't exist here, and an artifact is paused, its sound too, when the user leaves it or the screen turns off (unless they tick Keep running in the background in its menu on the Artifacts screen); an ask already sent is still answered. For later use the remind tool. " +
                     "await llamachat.ping(host, {timeout}) pings a name or an IP address once: the time in ms, or null when nothing answered in time (timeout in seconds, default 2); " +
                     "it fails when the name has no address or there's no network. For a live graph, call it again about a second after the last one ended. " +
                     "await llamachat.fetch(url, {method, headers, body, timeout}) is the web's fetch, made by the app and answered with a Response (status, ok, text(), json(), blob()): for what a page's own fetch can't reach, " +

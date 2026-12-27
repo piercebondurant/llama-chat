@@ -324,7 +324,6 @@ object Gateway {
     /** How long before each new try, in milliseconds. */
     internal var AGAIN = listOf(1_000L, 3_000L, 5_000L, 10_000L, 20_000L, 30_000L)
 
-    /** [stream], asked once; an [attempt]'s connection errors come as they are. */
     private val tellers = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
@@ -344,6 +343,7 @@ object Gateway {
         }
     }
 
+    /** [stream], asked once; an [attempt]'s connection errors come as they are. */
     private fun once(
         system: String,
         messages: List<Msg>,

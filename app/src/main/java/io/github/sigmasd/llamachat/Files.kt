@@ -569,8 +569,16 @@ $SHIM_AWAY
                     }
                     val note = if (Local.of(to)) "\n\n" + Local.PRIVATE else ""
                     val b = StringBuilder()
-                    Gateway.stream(system.ifBlank { ASK_SYSTEM } + note, listOf(Msg(Role.User, prompt, pictures)), quick = true, oneShot = true, to = to, effort = chosen?.effort)
-                        .collect { if (it is Event.Text) it.content?.let(b::append) else if (it is Event.Lost) b.clear() }
+                    // Like a chat's answer, it goes on when the user leaves the page.
+                    Answering.started()
+                    try {
+                        Gateway.stream(system.ifBlank { ASK_SYSTEM } + note, listOf(Msg(Role.User, prompt, pictures)), quick = true, oneShot = true, to = to, effort = chosen?.effort)
+                            .collect { if (it is Event.Text) it.content?.let(b::append) else if (it is Event.Lost) b.clear() }
+                        // The page may ask again at once (the next photo): off screen, Android wouldn't let that one start by itself.
+                        if (!Answering.visible) Answering.bridge()
+                    } finally {
+                        Answering.ended()
+                    }
                     answer(id, b.toString().trim(), null)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
