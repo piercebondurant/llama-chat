@@ -13,7 +13,9 @@ import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -23,7 +25,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** What a backup holds, from its [Backup.INFO]. */
@@ -56,8 +57,9 @@ data class BackupInfo(
 /**
  * Everything the user made, in one .zip: chats, artifacts (with what their pages kept in their own storage),
  * the files and skills, reminders and scheduled tasks, and the settings without their secrets (server keys,
- * the email password). Restoring stages the file and restarts the app, which puts it in place before
- * anything is loaded ([applyPending]), so nothing open in memory writes over it.
+ * the email password). It's written in the app's own storage and checked, then copied to where the user wants it
+ * ([deliver]). Restoring unpacks and checks the file beside what's here ([stage]), then restarts the app, which puts
+ * it in place before anything is loaded ([applyPending]), so nothing open in memory writes over it.
  */
 object Backup {
     const val FORMAT = 1
@@ -94,17 +96,26 @@ object Backup {
                 bytes += data.size
             }
             fun putFile(name: String, f: File) {
-                zip.putNextEntry(ZipEntry(name))
-                f.inputStream().use { it.copyTo(zip) }
-                zip.closeEntry()
-                bytes += f.length()
+                val from = try {
+                    f.inputStream()
+                } catch (e: java.io.FileNotFoundException) {
+                    if (f.exists()) throw e else return // deleted meanwhile
+                }
+                from.use {
+                    zip.putNextEntry(ZipEntry(name).apply { time = f.lastModified() })
+                    bytes += it.copyTo(zip)
+                    zip.closeEntry()
+                }
             }
             put(INFO, info.toJson().toString(2).toByteArray())
             put(SETTINGS, withoutSecrets(Prefs.current.toJson()).toString(2).toByteArray())
             File(context.filesDir, SCHEDULES).takeIf { it.isFile }?.let { putFile(SCHEDULES, it) }
             for (d in DIRS) {
                 val dir = File(context.filesDir, d)
-                dir.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") }.forEach { putFile("$d/" + it.relativeTo(dir).invariantSeparatorsPath, it) }
+                // Its list first: should the file get cut on its way, what's before the cut can still be named.
+                val index = File(dir, "index.json").takeIf { it.isFile && d != "files" }
+                index?.let { putFile("$d/index.json", it) }
+                dir.walkTopDown().filter { it.isFile && it != index && !it.name.endsWith(".tmp") }.forEach { putFile("$d/" + it.relativeTo(dir).invariantSeparatorsPath, it) }
             }
             for (d in WEB) {
                 val dir = File(web(context), d)
@@ -117,114 +128,151 @@ object Backup {
         return info to bytes
     }
 
-    /** What the backup at [input] holds, or why it isn't one. */
-    fun read(input: InputStream): BackupInfo {
-        ZipInputStream(input.buffered()).use { zip ->
-            while (true) {
-                val e = zip.nextEntry ?: break
-                if (e.name == INFO) {
-                    val j = JSONObject(zip.readBytes().decodeToString())
-                    if (j.optInt("format") > FORMAT) throw IllegalStateException("it's from a newer Llama Chat: update this one first")
-                    return BackupInfo.from(j)
-                }
-            }
+    private val writing = Any()
+
+    /**
+     * Makes a backup in the document at [to] (just created), or leaves none: it's whole and checked in the app's own
+     * storage before a byte goes there. Android may end the app during the copy: [cleanUp] then deletes it.
+     */
+    fun deliver(context: Context, to: Uri): Pair<BackupInfo, Long> = synchronized(writing) {
+        val zip = File(context.cacheDir, "backup.zip")
+        val cr = context.contentResolver
+        try {
+            val made = zip.outputStream().use { write(context, it) }
+            if (Restore.listed(zip) == null) throw IllegalStateException("it couldn't be read back: is the phone full?")
+            prefs(context).edit().putString("writing", to.toString()).commit()
+            cr.openOutputStream(to)?.use { out -> zip.inputStream().use { it.copyTo(out) } } ?: throw IllegalStateException("the file can't be written")
+            // Some places (a cloud's folder) don't give it back at once: only one that reads differently is bad.
+            val back = runCatching { cr.openInputStream(to)?.use(::sum) }.getOrNull()
+            if (back != null && back != zip.inputStream().use(::sum)) throw IllegalStateException("only part of it was written: is there room left?")
+            made
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(cr, to) }
+            throw e
+        } finally {
+            prefs(context).edit().remove("writing").commit()
+            zip.delete()
         }
-        throw IllegalStateException("it isn't a Llama Chat backup")
     }
 
+    private fun sum(input: InputStream): Pair<Long, Long> {
+        val crc = java.util.zip.CRC32()
+        val b = ByteArray(64 * 1024)
+        var size = 0L
+        while (true) {
+            val n = input.read(b)
+            if (n < 0) return size to crc.value
+            crc.update(b, 0, n)
+            size += n
+        }
+    }
+
+    /** At start: a backup the app was ended in the middle of copying looks like a good one, so it's deleted, and said. */
+    fun cleanUp(context: Context) {
+        val cut = prefs(context).getString("writing", null)?.let(Uri::parse) ?: return
+        prefs(context).edit().remove("writing").putString("error", "Llama Chat was closed before it was done").apply()
+        CoroutineScope(Dispatchers.IO).launch {
+            val gone = runCatching { DocumentsContract.deleteDocument(context.contentResolver, cut) }.getOrDefault(false)
+            launch(Dispatchers.Main) {
+                Toast.makeText(context, "The last backup wasn't finished" + if (gone) ", so it was deleted. Back up again in Settings." else ": don't use its file. Back up again in Settings.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Where a backup waits to be put in place: unpacked in "in", and how in "mode", once the user chose. */
     private fun pending(context: Context) = File(context.filesDir, "restore")
 
     /**
-     * Keeps the backup at [uri] to be put in place at the next start, then restarts the app. [replace]: this
-     * phone ends up like the backup; else what's here stays and what's only in the backup is added.
+     * Copies the backup at [uri] here, unpacks it and checks all of it, touching nothing else ([Restore.unpack]).
+     * [progress] is told the bytes copied. Throws when it isn't a backup, or can't be read.
      */
-    fun restore(context: Context, uri: Uri, replace: Boolean) {
+    suspend fun stage(context: Context, uri: Uri, progress: (Long) -> Unit): Staged = withContext(Dispatchers.IO) {
         val dir = pending(context).apply { deleteRecursively(); mkdirs() }
-        context.contentResolver.openInputStream(uri)?.use { i -> File(dir, "backup.zip").outputStream().use { i.copyTo(it) } }
-            ?: throw IllegalStateException("couldn't read the file")
-        File(dir, "mode").writeText(if (replace) "replace" else "add")
+        val alive = { ensureActive() }
+        try {
+            val zip = File(dir, "backup.zip")
+            context.contentResolver.openInputStream(uri)?.use { i ->
+                zip.outputStream().use { o ->
+                    val b = ByteArray(256 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        alive()
+                        val n = i.read(b)
+                        if (n < 0) break
+                        o.write(b, 0, n)
+                        copied += n
+                        progress(copied)
+                    }
+                }
+            } ?: throw IllegalStateException("couldn't read the file")
+            Restore.unpack(zip, File(dir, "in"), alive).also { zip.delete() }
+        } catch (e: Throwable) {
+            dir.deleteRecursively()
+            throw e
+        }
+    }
+
+    /** The user said no to the backup [stage] unpacked. */
+    fun drop(context: Context) {
+        val dir = pending(context)
+        CoroutineScope(Dispatchers.IO).launch { dir.deleteRecursively() }
+    }
+
+    /**
+     * Restarts the app, which puts the backup [stage] unpacked in place. [replace]: this phone ends up like the backup;
+     * else what's here stays and what's only in the backup is added.
+     */
+    fun restore(context: Context, replace: Boolean) {
+        File(pending(context), "mode").writeText(if (replace) "replace" else "add")
         val start = context.packageManager.getLaunchIntentForPackage(context.packageName)!!.component!!
         context.startActivity(Intent.makeRestartActivityTask(start))
         Runtime.getRuntime().exit(0)
     }
 
-    /** At start, before anything is loaded (after [Prefs]): puts a staged backup in place. Returns what was restored. */
+    /** At start, before anything is loaded (after [Prefs]): puts a backup the user chose to restore in place. Returns what it held. */
     fun applyPending(context: Context): BackupInfo? {
         val dir = pending(context)
-        val zipFile = File(dir, "backup.zip").takeIf { it.isFile } ?: return null
-        val replace = runCatching { File(dir, "mode").readText() }.getOrNull() == "replace"
+        if (!dir.exists()) return null
+        val from = File(dir, "in")
+        val mode = runCatching { File(dir, "mode").readText() }.getOrNull()
+        val info = runCatching { BackupInfo.from(JSONObject(File(from, INFO).readText())) }.getOrNull()
+        if (mode == null || info == null) {
+            dir.deleteRecursively() // one the user hadn't chosen yet when the app was closed
+            return null
+        }
+        val replace = mode == "replace"
         return try {
-            val info = zipFile.inputStream().use(::read)
             if (replace) {
-                DIRS.forEach { File(context.filesDir, it).deleteRecursively() }
-                File(context.filesDir, SCHEDULES).delete()
-                WEB.forEach { File(web(context), it).deleteRecursively() }
-            }
-            var settings: JSONObject? = null
-            val staged = File(dir, "in").apply { mkdirs() }
-            // Add missing: an artifact already here is left whole, not mixed with the backup's files.
-            val hadArtifacts = File(context.filesDir, "artifacts").list()?.toSet().orEmpty()
-            ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
-                while (true) {
-                    val e = zip.nextEntry ?: break
-                    if (e.isDirectory) continue
-                    val name = e.name
-                    if (name.split('/').any { it == ".." || it.isEmpty() }) continue
-                    when {
-                        name == SETTINGS -> settings = runCatching { JSONObject(zip.readBytes().decodeToString()) }.getOrNull()
-                        name == SCHEDULES -> {
-                            val to = File(context.filesDir, SCHEDULES)
-                            if (replace) to.writeBytes(zip.readBytes()) else File(staged, SCHEDULES).writeBytes(zip.readBytes())
-                        }
-                        name.startsWith("$WEB_IN_ZIP/") -> if (replace) {
-                            val rel = name.removePrefix("$WEB_IN_ZIP/")
-                            if (WEB.any { rel.startsWith("$it/") }) File(web(context), rel).also { it.parentFile?.mkdirs() }.outputStream().use { zip.copyTo(it) }
-                        }
-                        DIRS.any { name.startsWith("$it/") } -> {
-                            val to = File(context.filesDir, name)
-                            val index = name == "chats/index.json" || name == "artifacts/index.json"
-                            when {
-                                replace -> to.also { it.parentFile?.mkdirs() }.outputStream().use { zip.copyTo(it) }
-                                index -> File(staged, name.replace('/', '-')).writeBytes(zip.readBytes())
-                                name.startsWith("artifacts/") && name.split('/')[1] in hadArtifacts -> {}
-                                // Add missing: a chat or a file already here stays as it is.
-                                !to.exists() -> to.also { it.parentFile?.mkdirs() }.outputStream().use { zip.copyTo(it) }
-                            }
-                        }
-                    }
+                val moves = DIRS.map { File(from, it) to File(context.filesDir, it) } +
+                    (File(from, SCHEDULES) to File(context.filesDir, SCHEDULES)) +
+                    WEB.map { File(from, "$WEB_IN_ZIP/$it") to File(web(context), it) }
+                // What the backup hasn't is emptied here too; said once, as one gone is one already in place.
+                val ready = File(dir, "ready")
+                if (!ready.exists()) {
+                    moves.forEach { (f) -> if (f.name == SCHEDULES) { if (!f.exists()) f.writeText("{}") } else f.mkdirs() }
+                    ready.createNewFile()
                 }
+                Restore.replace(moves, File(dir, "aside"))
+            } else {
+                Restore.add(from, context.filesDir)
             }
-            if (!replace) {
-                merge(File(context.filesDir, "chats/index.json"), File(staged, "chats-index.json"))
-                merge(File(context.filesDir, "artifacts/index.json"), File(staged, "artifacts-index.json"))
-                mergeSchedules(File(context.filesDir, SCHEDULES), File(staged, SCHEDULES))
-            }
-            settings?.let { s -> Prefs.restore(s, replace) }
+            runCatching { JSONObject(File(from, SETTINGS).readText()) }.getOrNull()?.let { runCatching { Prefs.restore(it, replace) } }
+            dir.deleteRecursively()
             info
         } catch (e: Exception) {
-            Toast.makeText(context, "Couldn't restore the backup: ${e.message}", Toast.LENGTH_LONG).show()
+            // (what was here and couldn't be put back is still in there: tried again at the next start)
+            if (File(dir, "aside").list().isNullOrEmpty()) dir.deleteRecursively()
+            val what = if (replace) "Couldn't restore the backup, so everything is as it was" else "Couldn't restore all of the backup"
+            Toast.makeText(context, "$what: ${e.message}", Toast.LENGTH_LONG).show()
             null
-        } finally {
-            dir.deleteRecursively()
         }
     }
 
-    /** A JSON list (by "id") with the entries of [from] it doesn't have added after its own. */
-    private fun merge(into: File, from: File) {
-        if (!from.isFile) return
-        into.parentFile?.mkdirs()
-        val here = runCatching { JSONArray(into.readText()) }.getOrNull() ?: JSONArray()
-        into.writeText(mergeById(here, JSONArray(from.readText())).toString())
-    }
-
-    private fun mergeSchedules(into: File, from: File) {
-        if (!from.isFile) return
-        val here = runCatching { JSONObject(into.readText()) }.getOrNull() ?: JSONObject()
-        val there = JSONObject(from.readText())
-        for (key in listOf("schedules", "reminders")) {
-            here.put(key, mergeById(here.optJSONArray(key) ?: JSONArray(), there.optJSONArray(key) ?: JSONArray()))
-        }
-        into.writeText(here.toString())
+    /** Once: the chats a restore that failed in an earlier version left here without listing them are listed. */
+    fun relist(context: Context) {
+        if (prefs(context).getBoolean("relisted", false)) return
+        runCatching { Restore.relist(File(context.filesDir, "chats")) }
+        prefs(context).edit().putBoolean("relisted", true).apply()
     }
 
     /** Settings to keep in a backup or in the clear: the same, with the server keys and the email password empty. */
@@ -301,13 +349,7 @@ object Backup {
             }
             val doc = DocumentsContract.createDocument(context.contentResolver, parent, "application/zip", name)
                 ?: throw IllegalStateException("the folder can't be written to")
-            try {
-                context.contentResolver.openOutputStream(doc)?.use { write(context, it) } ?: throw IllegalStateException("the folder can't be written to")
-            } catch (e: Exception) {
-                // a half-written backup would look like a good one
-                runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc) }
-                throw e
-            }
+            deliver(context, doc)
             ours().sortedByDescending { it.second }.drop(KEEP).forEach { (id, _) ->
                 runCatching { DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
             }

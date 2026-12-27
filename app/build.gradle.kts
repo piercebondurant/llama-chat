@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.sigmasd.llamachat"
         minSdk = 29
         targetSdk = 37
-        versionCode = 37
-        versionName = "0.4.24"
+        versionCode = 38
+        versionName = "0.4.25"
     }
     buildFeatures {
         compose = true

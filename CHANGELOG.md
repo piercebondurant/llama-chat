@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.25
+
+- Restoring a backup whose file is cut short (a copy that didn't finish, say) could delete what's on the phone before it
+  failed. Now the whole file is read and checked first, and nothing changes on the phone until that's done. If putting
+  it in place fails, everything goes back as it was.
+- A cut backup says so, and what's readable in it can be added.
+- Back up now and the daily backup check the file they wrote. One that Android stopped halfway is deleted at the next
+  start, and the app says so.
+- Chats that a failed restore left on the phone without listing them are listed again.
+
 ## 0.4.24
 
 - What an artifact asks the AI is answered even if you leave the app or the screen turns off, like a chat's answer.

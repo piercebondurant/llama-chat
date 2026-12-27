@@ -121,6 +121,7 @@ class App : Application() {
         Prefs.init(this)
         // A backup the user chose to restore goes in place before anything reads the files.
         val restored = Backup.applyPending(this)
+        Backup.relist(this)
         History.init(this)
         Tools.init(this)
         Browser.init(this)
@@ -133,6 +134,7 @@ class App : Application() {
         Files.init(this)
         Shares.init(this)
         Artifacts.init(this)
+        Backup.cleanUp(this)
         Backup.keepDaily(this)
         if (restored != null) {
             Schedules.rearm()

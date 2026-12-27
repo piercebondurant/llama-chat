@@ -1,0 +1,4 @@
+Restoring a backup whose file is cut short could delete what's on the phone before it failed. Now the whole file is checked first, and nothing changes until then.
+What's readable in a cut backup can be added.
+New backups are checked after they're written.
+Chats a failed restore left hidden are listed again.

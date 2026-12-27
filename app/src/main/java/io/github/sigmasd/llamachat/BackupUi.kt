@@ -1,5 +1,6 @@
 package io.github.sigmasd.llamachat
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.widget.Toast
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,7 +57,14 @@ fun BackupSettings() {
         scope.launch {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openOutputStream(uri)!!.use { Backup.write(context, it) }
+                    // Kept past the app's end, so one cut by it can be deleted at the next start.
+                    val both = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    runCatching { context.contentResolver.takePersistableUriPermission(uri, both) }
+                    try {
+                        Backup.deliver(context, uri)
+                    } finally {
+                        runCatching { context.contentResolver.releasePersistableUriPermission(uri, both) }
+                    }
                 }.fold({ (info, bytes) -> "Backed up: ${info.text()} · ${Files.size(bytes)}" }, { "Couldn't back up: ${it.message}" })
             }
             busy = false
@@ -170,41 +179,68 @@ private fun folderName(uri: Uri) =
 @Composable
 fun RestoreButton(text: String = "Restore…", outlined: Boolean = true) {
     val context = LocalContext.current
-    var picked by remember { mutableStateOf<Pair<Uri, BackupInfo>?>(null) }
+    val scope = rememberCoroutineScope()
+    var picked by remember { mutableStateOf<Staged?>(null) }
+    /** Reading it: the bytes copied so far. */
+    var reading by remember { mutableStateOf<Long?>(null) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching { context.contentResolver.openInputStream(uri)!!.use(Backup::read) }
-            .onSuccess { picked = uri to it }
-            .onFailure { Toast.makeText(context, "Can't restore it: ${it.message}", Toast.LENGTH_LONG).show() }
+        reading = 0
+        scope.launch {
+            try {
+                picked = Backup.stage(context, uri) { reading = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, "Can't restore it: ${e.message}. Nothing was changed.", Toast.LENGTH_LONG).show()
+            } finally {
+                reading = null
+            }
+        }
     }
     val launch = { open.launch(arrayOf("application/zip", "application/octet-stream")) }
-    if (outlined) OutlinedButton(onClick = launch) { Text(text) } else Button(onClick = launch) { Text(text) }
+    val label = reading?.let { "Checking the backup… ${Files.size(it)}" } ?: text
+    if (outlined) OutlinedButton(enabled = reading == null, onClick = launch) { Text(label) } else Button(enabled = reading == null, onClick = launch) { Text(label) }
 
-    picked?.let { (uri, info) ->
+    picked?.let { b ->
         val date = remember { SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()) }
         val here = remember { Backup.info(context) }
+        val no = { picked = null; Backup.drop(context) }
         AlertDialog(
-            onDismissRequest = { picked = null },
-            title = { Text("Restore this backup?") },
+            onDismissRequest = no,
+            title = { Text(if (b.whole) "Restore this backup?" else "This backup is cut short") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("From ${date.format(Date(info.created))}: ${info.text()}, and settings.")
+                    Text("From ${date.format(Date(b.info.created))}: ${b.info.text()}, and settings.")
+                    if (!b.whole) Text("The end of the file is missing. ${b.read()}")
                     Text(
-                        "Replace: this phone ends up like the backup (here now: ${here.text()}). " +
-                            "Add missing: what's here stays, and what's only in the backup is added. " +
-                            "Llama Chat restarts either way.",
+                        if (b.whole) {
+                            "Replace: this phone ends up like the backup (here now: ${here.text()}). " +
+                                "Add missing: what's here stays, and what's only in the backup is added. " +
+                                "Llama Chat restarts either way."
+                        } else {
+                            "Better: copy the file from the other device again, or make a new backup there. " +
+                                "Or add what could be read: what's here stays, and Llama Chat restarts."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline,
                     )
                 }
             },
             confirmButton = {
-                Row {
-                    TextButton(onClick = { Backup.restore(context, uri, replace = false) }) { Text("Add missing") }
-                    TextButton(onClick = { Backup.restore(context, uri, replace = true) }) { Text("Replace") }
+                if (b.whole) {
+                    Row {
+                        TextButton(onClick = { Backup.restore(context, replace = false) }) { Text("Add missing") }
+                        TextButton(onClick = { Backup.restore(context, replace = true) }) { Text("Replace") }
+                    }
+                } else {
+                    TextButton(enabled = b.chats + b.artifacts + b.files > 0, onClick = { Backup.restore(context, replace = false) }) { Text("Add what's readable") }
                 }
             },
-            dismissButton = { TextButton(onClick = { picked = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = no) { Text("Cancel") } },
         )
     }
 }
+
+/** What could be read of a cut backup, said. */
+private fun Staged.read() = "What could be read: $chats of ${info.chats} chats, $artifacts of ${info.artifacts} artifacts, $files files."
