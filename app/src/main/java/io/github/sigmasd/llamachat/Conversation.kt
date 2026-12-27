@@ -698,7 +698,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
     /** Whether it gets the tools kept for local models, answering on [to]. */
     private fun localTools(local: Boolean) = local && !reportsToCloud
 
-    private fun tools(local: Boolean) = Tools.definitions(agent = task != Task.Agent, newChat = task == Task.Chat && persist && !unattended, local = localTools(local))
+    private fun tools(local: Boolean) = Tools.definitions(agent = task != Task.Agent, newChat = task == Task.Chat && persist && !unattended, local = localTools(local), onPc = local)
 
     /**
      * The system prompt as sent to a local model or a cloud one: a local one is told that private things are fine
@@ -709,7 +709,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
     /** What [system] adds to the task's prompt, for a task with tools. */
     fun notes(local: Boolean): String = listOfNotNull(
         (Local.PRIVATE + Local.OUTSIDE).takeIf { localTools(local) },
-        Tools.withheldNote(Prefs.current, localTools(local)),
+        Tools.withheldNote(Prefs.current, localTools(local), onPc = local),
     ).joinToString("") { "\n\n$it" }
 
     /** The names of the tools it gets on a local model or a cloud one. */
@@ -987,7 +987,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     }
                     r.toolCalls.forEach { it.state = ToolCall.State.Waiting } // they run one after another
                     for (call in r.toolCalls) {
-                        call.result = Tools.run(call, unattended, mail = readMail, notes = readNotes, history = sent(), local = localTools(r.local == true), on = target, termux = termux, chat = this@Conversation)
+                        call.result = Tools.run(call, unattended, mail = readMail, notes = readNotes, history = sent(), local = localTools(r.local == true), onPc = r.local == true, on = target, termux = termux, chat = this@Conversation)
                         // An agent's report may carry what the mail it read said.
                         if (call.agent?.readMail == true) mailed = true
                         if (call.agent?.readNotes == true) noted = true

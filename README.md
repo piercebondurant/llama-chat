@@ -70,8 +70,8 @@ Each server's models show up in the same picker, so one chat can use Claude and 
   location. Actions that change something wait for you to tap.
 - **Terminal**: the model runs commands in the Termux app, a Linux terminal kept apart from your chats. Off until you
   turn it on in Settings → Tools. You OK each command, or all of a chat's or an agent's. Long ones can go on in the background.
-- **Local and cloud**: each model says where it runs. Turn any tool off, or keep it for local models only. A chat
-  that ran on a local model asks you before it goes to a cloud one.
+- **Local and cloud**: each model says where it runs. Turn any tool off, or keep it for local or cloud
+  models only. A chat that ran on a local model asks you before it goes to a cloud one.
 - **Files and pages**: the model keeps notes between chats and writes web pages (a chart, a checklist, a
   small app) that it opens on your screen.
 - **Artifacts**: a small app the model made can be kept. It opens full screen, can go on your home screen,

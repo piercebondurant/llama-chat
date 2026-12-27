@@ -110,12 +110,12 @@ object Tools {
     /**
      * The tools for a conversation: with `agent` for the user's chats, without it for agents themselves;
      * with `newChat` for a chat of the main screen, which can go on in a new one. Those turned off in Settings are
-     * left out, and those for local models only unless [local]. The same every time while the settings are, so
-     * llama-server's prompt cache keeps it.
+     * left out, and those for local models only unless [local], or for cloud ones only when it's [onPc] ([withheld]).
+     * The same every time while the settings are, so llama-server's prompt cache keeps it.
      */
-    fun definitions(agent: Boolean, newChat: Boolean = false, local: Boolean, settings: Settings = Prefs.current): JSONArray {
+    fun definitions(agent: Boolean, newChat: Boolean = false, local: Boolean, onPc: Boolean = local, settings: Settings = Prefs.current): JSONArray {
         val all = if (newChat) withNewChat else if (agent) withAgent else forAgent
-        val without = withheld(settings, local)
+        val without = withheld(settings, local, onPc)
         if (without.isEmpty()) return all
         return JSONArray().apply { for (i in 0 until all.length()) if (nameAt(all, i) !in without) put(all.get(i)) }
     }
@@ -125,8 +125,26 @@ object Tools {
     /** Off until the user turns them on: they reach further than the others, and need setting up. */
     val OPT_IN = setOf("termux")
 
-    /** The tools a model doesn't get: those turned off, and, unless it's [local], those for local models only. */
-    fun withheld(p: Settings, local: Boolean): Set<String> = OPT_IN.filterNot(p::has).toSet() + p.toolsOff + if (local) emptySet() else p.toolsLocal
+    /**
+     * The tools a model doesn't get: those turned off, those for local models only unless it's [local], and those for
+     * cloud models only when it runs on the user's computer ([onPc]). The two differ for an agent on a local model that
+     * reports to a cloud one: what's private isn't for it, and it's as slow to read as any.
+     */
+    fun withheld(p: Settings, local: Boolean, onPc: Boolean = local): Set<String> =
+        OPT_IN.filterNot(p::has).toSet() + p.toolsOff + (if (local) emptySet() else p.toolsLocal) + if (onPc) p.toolsCloud else emptySet()
+
+    /**
+     * About how many tokens [name]'s description takes at the start of every chat. Models count differently: Qwen's
+     * tokenizer gives one for 3.7 characters of these.
+     */
+    fun tokens(name: String): Int = sizes[name] ?: 0
+
+    private val sizes: Map<String, Int> by lazy {
+        (0 until withNewChat.length()).associate { nameAt(withNewChat, it) to (withNewChat.getJSONObject(it).toString().replace("\\/", "/").length / 3.7).toInt() }
+    }
+
+    /** What the tools a model gets come to ([tokens]), on the user's computer or in the cloud. */
+    fun tokens(p: Settings, local: Boolean): Int = withheld(p, local).let { w -> all.filter { it !in w }.sumOf(::tokens) }
 
     /** Every tool, by name, in the order the model gets them: Settings → Tools lists them. */
     val all: List<String> by lazy { (0 until withNewChat.length()).map { nameAt(withNewChat, it) } }
@@ -135,20 +153,23 @@ object Tools {
      * What the system prompt ends with when tools are withheld, so the model says why it can't rather than
      * looking for a way around; null when it has them all.
      */
-    fun withheldNote(p: Settings, local: Boolean): String? {
+    fun withheldNote(p: Settings, local: Boolean, onPc: Boolean = local): String? {
         val off = all.filter { it in p.toolsOff }
         val kept = if (local) emptyList() else all.filter { it in p.toolsLocal && p.has(it) }
+        val cloud = if (onPc) all.filter { it in p.toolsCloud && p.has(it) } else emptyList()
         return listOfNotNull(
             off.takeIf { it.isNotEmpty() }?.let { "The user turned these tools off, so you don't have them: ${it.joinToString(", ")}." },
             kept.takeIf { it.isNotEmpty() }?.let { "The user keeps these tools for models running on their own computer, and you aren't one, so you don't have them: ${it.joinToString(", ")}." },
+            cloud.takeIf { it.isNotEmpty() }?.let { "The user keeps these tools for cloud models, so you don't have them: ${it.joinToString(", ")}." },
         ).takeIf { it.isNotEmpty() }?.joinToString(" ", postfix = " When a request needs one, tell the user so instead of working around it.")
     }
 
     /** Why a call to [name] isn't run, or null: the model may name a tool it wasn't given. */
-    fun refusal(name: String, local: Boolean): String? = when (name) {
+    fun refusal(name: String, local: Boolean, onPc: Boolean = false): String? = when (name) {
         in Prefs.current.toolsOff -> "Not done: the user turned $name off (Settings → Tools)."
         in OPT_IN.filterNot(Prefs.current::has) -> "Not done: $name is off until the user turns it on in Settings → Tools."
-        in withheld(Prefs.current, local) -> "Not done: the user keeps $name for models running on their own computer (Settings → Tools), and what it gives would leave it here. Tell the user."
+        in (if (onPc) Prefs.current.toolsCloud else emptySet()) -> "Not done: the user keeps $name for cloud models (Settings → Tools). Tell the user."
+        in withheld(Prefs.current, local, onPc) -> "Not done: the user keeps $name for models running on their own computer (Settings → Tools), and what it gives would leave it here. Tell the user."
         else -> null
     }
 
@@ -859,7 +880,7 @@ object Tools {
      * Runs a call (asking first when [needsConfirm]) and returns what to tell the model. [unattended] (a
      * scheduled run): nobody can confirm, so whatever needs it isn't done. [confirmed]: the user already
      * said yes (in an artifact), with this context to run it with. [mail], [notes]: the chat read email, or the
-     * notifications, so what reaches the web asks first too ([wary], [outward]). [local]: what it gives stays with local models ([refusal]);
+     * notifications, so what reaches the web asks first too ([wary], [outward]). [local]: what it gives stays with local models, and [onPc]: the caller runs on the user's computer ([refusal]);
      * [on]: the server and model that called it, which an agent goes to as well. [termux]: what the chat's
      * commands share; null where there are none (a page). [chat]: the one that called it.
      */
@@ -871,11 +892,12 @@ object Tools {
         notes: Boolean = false,
         history: List<Msg> = emptyList(),
         local: Boolean,
+        onPc: Boolean = false,
         on: Pair<Server, String>? = null,
         termux: Termux.Session? = null,
         chat: Conversation? = null,
     ): String {
-        refusal(call.name, local)?.let {
+        refusal(call.name, local, onPc)?.let {
             call.state = ToolCall.State.Declined
             return it
         }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.22
+
+- Settings → Tools says how many tokens each tool takes at the start of every chat, and what they come to for local and
+  cloud models.
+- Cloud only: keep a big tool for cloud models, so that local ones have less to read before their first answer.
+
 ## 0.4.21
 
 - Notifications are guarded like email: once a chat has read them, what it sends to the web waits for your tap, so a

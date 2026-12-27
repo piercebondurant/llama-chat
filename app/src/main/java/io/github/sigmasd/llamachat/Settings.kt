@@ -82,6 +82,8 @@ data class Settings(
     val toolsOn: Set<String> = emptySet(),
     /** The tools only local models get ([Local]), by name. */
     val toolsLocal: Set<String> = emptySet(),
+    /** The tools only cloud models get, by name: long ones a local model would take a while to read. */
+    val toolsCloud: Set<String> = emptySet(),
     /** Once a chat read the notifications, what reaches the web waits for a tap, as after email ([Tools.run]). */
     val guardNotes: Boolean = true,
     /** The local model last picked, and its server's address: what answers when only a local one may. */
@@ -97,6 +99,11 @@ data class Settings(
 
     fun with(name: String, on: Boolean): Settings =
         if (name in Tools.OPT_IN) copy(toolsOn = if (on) toolsOn + name else toolsOn - name) else copy(toolsOff = if (on) toolsOff - name else toolsOff + name)
+
+    /** The tools [names] for local models only ([local] true), for cloud ones only (false), or for both (null). */
+    fun keep(names: Collection<String>, local: Boolean?): Settings = names.toSet().let {
+        copy(toolsLocal = if (local == true) toolsLocal + it else toolsLocal - it, toolsCloud = if (local == false) toolsCloud + it else toolsCloud - it)
+    }
 }
 
 /** Cohere Transcribe's languages. */
@@ -165,6 +172,7 @@ fun settingsFrom(j: JSONObject): Settings {
         toolsOff = names(j, "toolsOff"),
         toolsOn = names(j, "toolsOn"),
         toolsLocal = names(j, "toolsLocal"),
+        toolsCloud = names(j, "toolsCloud"),
         guardNotes = j.optBoolean("guardNotes", d.guardNotes),
         localModel = j.optString("localModel"),
         localServer = j.optString("localServer"),
@@ -199,6 +207,7 @@ fun Settings.toJson(): JSONObject = JSONObject()
     .put("toolsOff", org.json.JSONArray(toolsOff.sorted()))
     .put("toolsOn", org.json.JSONArray(toolsOn.sorted()))
     .put("toolsLocal", org.json.JSONArray(toolsLocal.sorted()))
+    .put("toolsCloud", org.json.JSONArray(toolsCloud.sorted()))
     .put("guardNotes", guardNotes)
     .put("localModel", localModel)
     .put("localServer", localServer)

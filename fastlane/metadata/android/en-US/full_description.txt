@@ -17,7 +17,7 @@
 <li><b>Gmail</b>: the model searches and reads your mail and saves attachments, read only, with an app password. It drafts emails for you to send. Once a chat has read email or notifications, what it sends to the web waits for your tap.</li>
 <li><b>Phone tools</b>: alarms, timers and reminders, calendar events, message drafts, the dialer and maps, apps, music, Do Not Disturb, the flashlight, your calendar, your contacts, your notifications (with your permission) and your approximate location. Anything that leaves the app or changes the phone waits for your tap.</li>
 <li><b>Terminal</b>: the model runs commands in the Termux app (nmap, python, git, ssh). Off until you turn it on, and you OK each command.</li>
-<li><b>Local and cloud</b>: each model says where it runs. Turn any tool off, or keep it for local models only. A chat that ran on a local model asks you before it goes to a cloud one.</li>
+<li><b>Local and cloud</b>: each model says where it runs. Turn any tool off, or keep it for local or cloud models only. A chat that ran on a local model asks you before it goes to a cloud one.</li>
 <li><b>Files and pages</b>: the model keeps notes and data between chats, and writes web pages (a chart, a checklist, a small app) that it opens on your screen.</li>
 <li><b>Artifacts</b>: keep a small app the model made. It opens full screen, can go on your home screen, keeps its data, and can use your model, the camera and the microphone once you allow it.</li>
 <li><b>Artifacts gallery</b>: install small apps people made with their models, or publish yours: https://sigmasd.github.io/llama-chat-artifacts/. They ask before they use a website, your model or your phone.</li>

@@ -86,7 +86,7 @@ object Export {
     private fun setup(c: Conversation): JSONObject {
         val p = c.settings()
         val j = JSONObject().put("android", Build.VERSION.SDK_INT).put("phone", "${Build.MANUFACTURER} ${Build.MODEL}")
-            .put("toolsOff", JSONArray(p.toolsOff.sorted())).put("toolsOn", JSONArray(p.toolsOn.sorted())).put("toolsLocal", JSONArray(p.toolsLocal.sorted()))
+            .put("toolsOff", JSONArray(p.toolsOff.sorted())).put("toolsOn", JSONArray(p.toolsOn.sorted())).put("toolsLocal", JSONArray(p.toolsLocal.sorted())).put("toolsCloud", JSONArray(p.toolsCloud.sorted()))
             .put("skills", JSONArray(runCatching { Skills.list().map { it.name } }.getOrDefault(emptyList())))
         val to = Local.picked(p) ?: return j
         val m = Local.listed(to)

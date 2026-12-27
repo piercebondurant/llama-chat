@@ -1,0 +1,2 @@
+Settings → Tools says how many tokens each tool takes at the start of every chat, and the total for local and cloud models.
+New "Cloud only" choice: keep a big tool for cloud models, so that a local one has less to read before its first answer.

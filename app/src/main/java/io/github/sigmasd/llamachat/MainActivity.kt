@@ -1088,7 +1088,7 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
             HorizontalDivider()
             Text("Tools", style = MaterialTheme.typography.titleMedium)
             Text(
-                "What the model can do on your phone: ${ToolList.summary(s)}. Turn tools off, or keep some for local models.",
+                "What the model can do on your phone: ${ToolList.summary(s)}. Turn tools off, or keep some for local or cloud models.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             OutlinedButton(onClick = { saveServer(); save(); openTools() }) { Text("Choose tools") }

@@ -94,22 +94,38 @@ object ToolList {
         ),
     )
 
-    /** What's off and what's kept for local models, for Settings: "39 on, 2 off, 5 for local models only". */
+    /** What's off and what's kept for local models, for Settings: "39 on, 2 off, 5 for local models only, 1 for cloud models only". */
     fun summary(p: Settings): String {
         val all = groups.flatMap { it.second }.map { it.first }
         val off = all.count { !p.has(it) }
         val local = all.count { it in p.toolsLocal && p.has(it) }
-        return "${all.size - off} on" + (if (off > 0) ", $off off" else "") + if (local > 0) ", $local for local models only" else ""
+        val cloud = all.count { it in p.toolsCloud && p.has(it) }
+        return "${all.size - off} on" + (if (off > 0) ", $off off" else "") + (if (local > 0) ", $local for local models only" else "") +
+            if (cloud > 0) ", $cloud for cloud models only" else ""
     }
+
+    /** What the tools weigh at the start of a chat, for the top of the screen. */
+    fun weight(p: Settings): String {
+        val local = Tools.tokens(p, local = true)
+        val cloud = Tools.tokens(p, local = false)
+        val total = if (local == cloud) "about ${tokens(local)}" else "about ${tokens(local)} for a local model and ${tokens(cloud)} for a cloud one"
+        return "Every chat starts with the descriptions of the tools that are on: $total. A local model can take a while to read them before its first answer."
+    }
+
+    /** "1,320 tokens": rounded, as it's worked out from the text's length. */
+    fun tokens(n: Int): String = "%,d tokens".format(java.util.Locale.ENGLISH, (n + 5) / 10 * 10)
+
+    /** From here on a tool's size stands out: the few that weigh the most. */
+    const val BIG = 300
 }
 
-/** Each tool, to turn off or keep for local models. */
+/** Each tool and its size, to turn off or keep for local or cloud models. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolsScreen(close: () -> Unit) {
     val s by Prefs.state.collectAsState()
     val colors = MaterialTheme.colorScheme
-    fun keep(names: List<String>, on: Boolean) = Prefs.update { it.copy(toolsLocal = if (on) it.toolsLocal + names else it.toolsLocal - names.toSet()) }
+    fun keep(names: List<String>, local: Boolean?) = Prefs.update { it.keep(names, local) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -120,8 +136,9 @@ fun ToolsScreen(close: () -> Unit) {
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
+                Text(ToolList.weight(s), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "What the model can do on your phone. A tool marked “Local only” is given only to models running on your own computers (Settings → Servers says which). " +
+                    "“Local only” tools go only to models running on your own computers (Settings → Servers says which), and “Cloud only” tools only to the others. " +
                         "What a local chat saves to a file can still be read by a cloud model.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.outline,
@@ -133,7 +150,7 @@ fun ToolsScreen(close: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         val all = names.all { it in s.toolsLocal }
-                        Pill(if (all) "None local only" else "All local only") { keep(names, !all) }
+                        Pill(if (all) "None local only" else "All local only") { keep(names, if (all) null else true) }
                     }
                 }
                 items(tools.size, key = { names[it] }) { i ->
@@ -144,6 +161,8 @@ fun ToolsScreen(close: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(Tools.title(name), style = MaterialTheme.typography.bodyLarge, color = if (on) colors.onSurface else colors.outline)
                                 Text(about, style = MaterialTheme.typography.bodySmall, color = colors.outline)
+                                val size = Tools.tokens(name)
+                                Text(ToolList.tokens(size), style = MaterialTheme.typography.labelSmall, color = if (on && size >= ToolList.BIG) colors.primary else colors.outline)
                             }
                             Switch(
                                 checked = on,
@@ -152,13 +171,17 @@ fun ToolsScreen(close: () -> Unit) {
                             )
                         }
                         if (on) {
-                            val local = name in s.toolsLocal
-                            FilterChip(
-                                selected = local,
-                                onClick = { keep(listOf(name), !local) },
-                                label = { Text("Local only") },
-                                leadingIcon = if (local) ({ Ic(R.drawable.ic_check, null) }) else null,
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(true to "Local only", false to "Cloud only").forEach { (local, label) ->
+                                    val kept = name in if (local) s.toolsLocal else s.toolsCloud
+                                    FilterChip(
+                                        selected = kept,
+                                        onClick = { keep(listOf(name), if (kept) null else local) },
+                                        label = { Text(label) },
+                                        leadingIcon = if (kept) ({ Ic(R.drawable.ic_check, null) }) else null,
+                                    )
+                                }
+                            }
                             if (name == Tools.NOTES) {
                                 FilterChip(
                                     selected = s.guardNotes,

@@ -51,7 +51,7 @@ class LocalTest {
         assertFalse(Local.of(pc.copy(local = false), "Qwen4", model("Qwen4", pc, "llamatop")))
         assertTrue(Local.of(pc.copy(owner = "llamatop"), "Qwen4"))
         assertFalse(Local.of(pc.copy(owner = "acp-chat"), "claude"))
-        val s = Settings(servers = listOf(pc.copy(local = true, owner = "llamatop"), web.copy(local = false), Server("x", "http://x")), toolsOff = setOf("call"), toolsLocal = setOf("read_email"), localModel = "Qwen4", localServer = pc.baseUrl)
+        val s = Settings(servers = listOf(pc.copy(local = true, owner = "llamatop"), web.copy(local = false), Server("x", "http://x")), toolsOff = setOf("call"), toolsLocal = setOf("read_email"), toolsCloud = setOf("write_file"), localModel = "Qwen4", localServer = pc.baseUrl)
         assertEquals(s, settingsFrom(JSONObject(s.toJson().toString())))
     }
 
@@ -82,6 +82,33 @@ class LocalTest {
         assertNull(Tools.withheldNote(Settings(), local = false))
         assertFalse(Tools.withheldNote(p, local = true)!!.contains("read_email"))
         assertTrue(Tools.withheldNote(p, local = false)!!.contains("read_email"))
+    }
+
+    @Test
+    fun toolsKeptForCloudModelsAreLeftOutForLocalOnes() {
+        fun names(p: Settings, local: Boolean, onPc: Boolean = local) = Tools.definitions(agent = true, local = local, onPc = onPc, settings = p).let { a -> (0 until a.length()).map { a.getJSONObject(it).getJSONObject("function").getString("name") } }
+        val p = Settings().keep(listOf("write_file", "publish_artifact"), local = false)
+        assertFalse("write_file" in names(p, local = true))
+        assertTrue("write_file" in names(p, local = false))
+        assertTrue(Tools.withheldNote(p, local = true)!!.contains("cloud models, so you don't have them: write_file"))
+        assertNull(Tools.withheldNote(p, local = false))
+        // an agent on a local model that reports to a cloud one gets neither the private tools nor the big ones
+        val both = p.keep(listOf("read_email"), local = true)
+        assertTrue(names(both, local = false, onPc = true).none { it == "write_file" || it == "read_email" })
+        // one or the other
+        assertEquals(setOf("write_file") to setOf("publish_artifact"), p.keep(listOf("write_file"), local = true).let { it.toolsLocal to it.toolsCloud })
+        assertEquals(Settings(), p.keep(listOf("write_file", "publish_artifact"), local = null))
+    }
+
+    @Test
+    fun aToolsSizeIsAboutWhatTheTokenizerCounts() {
+        // counted with Qwen2's tokenizer on 2026-12-27
+        mapOf("write_file" to 1318, "artifacts" to 451, "schedule_task" to 449, "remind" to 410, "web_search" to 69, "set_timer" to 78).forEach { (name, n) ->
+            assertTrue("$name: ${Tools.tokens(name)}, counted $n", kotlin.math.abs(Tools.tokens(name) - n) <= n * 0.2)
+        }
+        val p = Settings().keep(listOf("write_file"), local = false)
+        assertEquals(Tools.tokens("write_file"), Tools.tokens(p, local = false) - Tools.tokens(p, local = true))
+        assertEquals("1,320 tokens", ToolList.tokens(1318))
     }
 
     @Test
