@@ -1,7 +1,10 @@
 package io.github.sigmasd.llamachat
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -322,6 +325,25 @@ object Gateway {
     internal var AGAIN = listOf(1_000L, 3_000L, 5_000L, 10_000L, 20_000L, 30_000L)
 
     /** [stream], asked once; an [attempt]'s connection errors come as they are. */
+    private val tellers = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Tells acp-chat's gateway that the user stopped this chat's answer ([conversation], the chat's id): its agent may be
+     * waiting for what a tool came to, with no request open whose end would say so, and would go on by itself later. What
+     * comes next in the chat waits for it, a few seconds at most ([Job.join]). Null for other servers: they keep nothing.
+     */
+    fun stopped(conversation: String, to: Pair<Server, String>): Job? {
+        val (s, model) = to
+        if (Models.list.firstOrNull { it.id == model && it.server == s.baseUrl }?.let(Picker::isAgent) != true) return null
+        return tellers.launch {
+            runCatching {
+                http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build().newCall(
+                    request(s, "/conversations/$conversation/cancel").post("{}".toRequestBody("application/json".toMediaType())).build(),
+                ).execute().close()
+            }
+        }
+    }
+
     private fun once(
         system: String,
         messages: List<Msg>,

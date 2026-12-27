@@ -11,8 +11,19 @@ object Steps {
     /** Background work that ends lets the model go on by itself: this many times in a row, until the user says something. */
     const val WAKES = 10
 
+    /** The same for tests of its own pages: building an app takes many. */
+    const val TESTS = 30
+
+    /** How a test's result is headed in the chat: what tells it from other background work. */
+    const val TEST = "Page test is done: "
+
     /** The times background work made the model go on since the user's last message. */
-    fun wakes(messages: List<Msg>): Int = messages.takeLastWhile { it.role != Role.User || it.auto }.count { it.auto && it.shown != null && !it.compact }
+    fun wakes(messages: List<Msg>): Int = woken(messages).count { !it.startsWith(TEST) }
+
+    private fun woken(messages: List<Msg>) = messages.takeLastWhile { it.role != Role.User || it.auto }.filter { it.auto && !it.compact }.mapNotNull { it.shown }
+
+    /** It went on by itself often enough: the user is asked. */
+    fun enough(messages: List<Msg>) = wakes(messages) >= WAKES || woken(messages).size - wakes(messages) >= TESTS
 
     const val LAST = "[The steps for this answer are used up, so it has no more tools: answer now with what you have, and say what is left undone.]"
 
@@ -29,7 +40,6 @@ class Repeats {
 
     /** What to add to the result of [call], once it's the [TIMES]th time among the last [WINDOW] calls; null before. */
     fun note(call: ToolCall): String? {
-        if (call.name == "wait") return null // waiting again and again is what it's for
         val key = listOf(call.name, call.arguments.trim(), call.result, call.images.toList())
         seen += key
         if (seen.size > WINDOW) seen.removeFirst()

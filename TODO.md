@@ -10,12 +10,8 @@ Everything planned for 0.2.0 is in. What's left came up while building it:
 - A database the model can query, if files (JSON, CSV) get too big to read in parts.
 - Find out why Android cancelled a scheduled run 10 seconds in (job history said "canceled", nothing in the
   app cancels it); a stopped run now retries, but the cause is unknown.
-- The page pops up full screen when the model looks at it: `browser_screenshot` opens the live view for a
-  moment because a WebView off screen draws nothing. Take screenshots on a private VirtualDisplay
-  (a Presentation with the WebView, frames from an ImageReader) instead: nothing shows, canvas and 3D still
-  draw on the GPU, and scheduled runs can take them too. Check it on the phone.
-- `open_page` brings the page up full screen even when the model only checks its own work: a `show` option,
-  so it's shown only when the user asked to see it (the step's View page stays).
+- Pictures of a page are taken out of sight since 0.4.23 (a Presentation on a private VirtualDisplay): check on a
+  phone that canvas and 3D pages come out too. Scheduled runs could take them as well.
 - An "Allow syncing" button on the calendar step when `read_calendar` names a calendar whose sync is off:
   set its `sync_events` and `visible` to 1 (apps with calendar access may) and `ContentResolver.requestSync`
   its account, then say its events show in a minute or two. Google Calendar's own Sync switch can show on

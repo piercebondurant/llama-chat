@@ -331,17 +331,17 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                 fromLocal = true
                 allowed = null
             }
-            messages += Msg(Role.User, w.report(), shown = "Background work is done: ${w.title}", auto = true)
+            messages += Msg(Role.User, w.report(), shown = (if (w.kind == Work.Kind.Page) Steps.TEST else "Background work is done: ") + w.title, auto = true)
         }
         return true
     }
 
     /**
      * Background work ended, or the user opened the chat: the model reads what came of it and goes on. Not while it
-     * waits for the user ([held], [paused]), nor without end ([Steps.WAKES]), unless they ask for it ([asked]).
+     * waits for the user ([held], [paused]), nor without end ([Steps.enough]), unless they ask for it ([asked]).
      */
     fun takeWork(asked: Boolean = false) {
-        if (busy || held || (!asked && (paused || lastAnswer?.error != null || Steps.wakes(messages) >= Steps.WAKES))) return
+        if (busy || held || (!asked && (paused || lastAnswer?.error != null || Steps.enough(messages)))) return
         if (!addWork()) return
         paused = false
         save()
@@ -572,6 +572,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
     }
 
     fun stop() {
+        if (busy || paused) hush()
         held = false
         paused = false
         job?.cancel()
@@ -584,7 +585,17 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
         fromLocal = false
     }
 
-    fun close() = scope.cancel()
+    fun close() {
+        if (busy || paused) hush()
+        scope.cancel()
+    }
+
+    /** The gateway being told that an answer was stopped: the next one waits for that, not to be stopped by it. */
+    private var hushing: Job? = null
+
+    private fun hush() {
+        target?.let { Gateway.stopped(id, it) }?.let { hushing = it }
+    }
 
     /**
      * The user went to another chat: one that is answering goes on (and its title is still asked for), then
@@ -913,6 +924,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
             var next: ToolCall? = null
             Answering.started()
             try {
+                hushing?.join()
                 // Set when the context filled up: older results were cut, and the next round answers without tools.
                 var cut = false
                 var round = 0
@@ -1028,12 +1040,16 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
             } catch (e: Exception) {
                 reply?.error = e.message ?: e.toString()
             } finally {
+                // (What ended during the last step makes the model go on, with the app off screen too.)
+                if (Background.ended(id).isNotEmpty()) Answering.bridge()
                 Answering.ended()
                 // A newer answer may already be running: it owns `busy` now.
                 if (job === me || job == null) busy = false
                 if (!busy) Live.answering.remove(this@Conversation)
                 save()
                 if (job === me && !held && reply?.error == null) nameIt()
+                // It ended without giving the last calls' results (told to answer, it called tools; a new chat goes on).
+                if (job === me && !held && !paused && reply?.error == null && reply?.toolCalls?.isNotEmpty() == true) hush()
                 next?.let(::continueIn)
                 // Sent after the last step: it goes as the next message (stopped or failed, it waits in the queue).
                 if (job === me && !held && reply?.error == null && next == null) {
@@ -1041,7 +1057,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     if (m != null) scope.launch { send(m) }
                     // Background work that ended during the last step.
                     else Background.ended(id).lastOrNull()?.let { w ->
-                        if (Live.current === this@Conversation && Answering.visible) scope.launch { takeWork() } else Background.tell(w)
+                        if (Live.current === this@Conversation && Answering.up) scope.launch { Background.wake(this@Conversation, w) } else Background.tell(w)
                     }
                 }
             }

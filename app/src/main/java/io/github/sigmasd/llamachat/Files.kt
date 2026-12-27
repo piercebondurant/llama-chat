@@ -275,6 +275,8 @@ object Files {
 
     /** The browser's answer for a file's address (404 for one that isn't there). */
     fun serve(url: String, limits: Limits? = null): WebResourceResponse? {
+        // Every page is asked for its icon by the browser itself: no icon is no mistake of the page's.
+        if (pathOf(url) == null && url.substringBefore('?').endsWith("/favicon.ico")) return WebResourceResponse("image/x-icon", null, java.io.ByteArrayInputStream(ByteArray(0)))
         var path = pathOf(url) ?: return null
         // An artifact from someone else knows its files by the paths of llamachat.read; the browser, by their real ones.
         if (limits != null && !limits.serves(path)) path = runCatching { limits.inside(path) }.getOrNull() ?: return refused()
@@ -351,11 +353,15 @@ document.addEventListener('securitypolicyviolation',function(e){var n=window.lla
      * `window.llamachat` for the model's pages, over the app's [Bridge] (`llamachatNative`): the files, `ask`
      * and `tool`, which answer with a Promise (a bridge call can't wait), and `notify`. The web's
      * Notification, which WebView doesn't have, shows through `notify`.
+     *
+     * The app answers the page itself, which hands what isn't its own to the pages it frames (a test of an app does): so
+     * each one's ids are its own.
      */
     private const val SHIM = """(function(){var n=window.llamachatNative;if(!n||window.llamachat)return;
-var waiting={},next=0,wakeFn=null;
-window.__llamachatAnswer=function(id,text,error){var w=waiting[id];if(!w)return;delete waiting[id];if(error!=null)w[1](new Error(error));else w[0](text)};
-var call=function(f){return new Promise(function(ok,fail){var id='a'+(next++);waiting[id]=[ok,fail];f(id)})};
+var waiting={},next=Math.random().toString(36).slice(2,8)+'_',count=0,wakeFn=null;
+var pass=function(name,a){for(var i=0;i<frames.length;i++)try{frames[i][name].apply(null,a)}catch(_){}};
+window.__llamachatAnswer=function(id,text,error){var w=waiting[id];if(!w)return pass('__llamachatAnswer',arguments);delete waiting[id];if(error!=null)w[1](new Error(error));else w[0](text)};
+var call=function(f){return new Promise(function(ok,fail){var id='a'+next+(count++);waiting[id]=[ok,fail];f(id)})};
 var wake=function(d,t){return call(function(id){n.wake(id,d,String(t))}).then(function(x){return x==='true'})};
 var json=function(s,d){try{return JSON.parse(s)}catch(_){return d}};
 var blob=function(b){return new Promise(function(ok,fail){var r=new FileReader();r.onload=function(){ok(r.result)};r.onerror=function(){fail(r.error)};r.readAsDataURL(b)})};
@@ -380,7 +386,8 @@ list:function(){return n.list()},remove:function(p){return n.remove(String(p))},
 ask:function(prompt,o){o=o||{};var l=[].concat(o.images||[],o.image!=null?[o.image]:[]);return Promise.all(l.map(picture)).then(function(u){return call(function(id){n.ask(id,String(prompt),String(o.system||''),JSON.stringify(u),!!o.local,String(o.model||''),String(o.effort||''))})})},
 model:function(o){return call(function(id){n.model(id,!!(o&&o.local),String(o&&o.model||''))}).then(function(x){return json(x,null)})},
 models:function(o){return call(function(id){n.models(id,!!(o&&o.local))}).then(function(x){return json(x,[])})},
-tool:function(name,args){return new Promise(function(ok,fail){var id='a'+(next++);waiting[id]=[ok,fail];n.tool(id,String(name),JSON.stringify(args||{}))})},
+done:function(x){n.done(x==null?'':typeof x==='string'?x:JSON.stringify(x))},
+tool:function(name,args){return new Promise(function(ok,fail){var id='a'+next+(count++);waiting[id]=[ok,fail];n.tool(id,String(name),JSON.stringify(args||{}))})},
 notify:function(title,text){return n.notify(String(title==null?'':title),String(text==null?'':text))},
 ping:function(host,o){return call(function(id){n.ping(id,String(host),Math.ceil(+(o&&o.timeout)||2))}).then(function(x){return json(x,null)})},
 fetch:function(u,o){o=o||{};var url,h={},b=o.body,type='',late=Math.ceil(+o.timeout)||15;try{url=new URL(String(u&&u.url||u)).href}
@@ -415,9 +422,9 @@ U.prototype.removeEventListener=function(e,f){var a=this._l[e];if(a&&a.indexOf(f
 var talks={},voices=[],sl={},S=on(sl);
 S.speaking=false;S.pending=false;S.paused=false;S.onvoiceschanged=null;
 S.getVoices=function(){return voices.slice()};
-S.speak=function(u){var id='s'+(next++);talks[id]=u;S.pending=true;n.speak(id,String(u.text),String((u.voice&&u.voice.lang)||u.lang||''),+u.rate||1,+u.pitch||1)};
+S.speak=function(u){var id='s'+next+(count++);talks[id]=u;S.pending=true;n.speak(id,String(u.text),String((u.voice&&u.voice.lang)||u.lang||''),+u.rate||1,+u.pitch||1)};
 S.cancel=function(){n.stopSpeaking()};S.pause=function(){};S.resume=function(){};
-window.__llamachatSpeech=function(id,e,x){var u=talks[id];if(!u)return;if(e==='start')S.speaking=true;else{delete talks[id];S.pending=S.speaking=Object.keys(talks).length>0}fire(u,u._l,e,x)};
+window.__llamachatSpeech=function(id,e,x){var u=talks[id];if(!u)return pass('__llamachatSpeech',arguments);if(e==='start')S.speaking=true;else{delete talks[id];S.pending=S.speaking=Object.keys(talks).length>0}fire(u,u._l,e,x)};
 var tries=0,load=function(){var v=[];try{v=JSON.parse(n.voices())}catch(_){}
 if(!v.length){if(++tries<40)setTimeout(load,250);return}
 voices=v.map(function(x,i){return{name:x.name,lang:x.lang,voiceURI:x.name,localService:true,'default':i===0}});fire(S,sl,'voiceschanged')};load();
@@ -437,6 +444,8 @@ $SHIM_AWAY
         private val page: String? = null,
         /** Running hidden on its schedule ([PageRuns]): nobody is there to ask, or to hear it. */
         private val hidden: Boolean = false,
+        /** One of the model's pages at work out of sight ([PageTests]): where what it does for a user is told; null for the browser. */
+        private val told: ((String) -> Unit)? = null,
     ) {
         init {
             Speech.warm(app)
@@ -482,7 +491,7 @@ $SHIM_AWAY
         }
 
         /** What the page is held to; null for one the user's model made. */
-        private fun limits(): Limits? = if (page != null) Artifacts.get(page).let { if (it == null) Limits(null) else Artifacts.limits(it) } else limits
+        private fun limits(): Limits? = if (told != null) null else if (page != null) Artifacts.get(page).let { if (it == null) Limits(null) else Artifacts.limits(it) } else limits
 
         /** Its [path] in the files. */
         private fun at(path: String) = limits()?.inside(path) ?: path
@@ -526,7 +535,7 @@ $SHIM_AWAY
             val l = limits()?.takeIf { !it.trusted } ?: return
             val site = Outside.site(url) ?: return
             if (site in l.sites) return
-            main.post { host?.blocked(site) ?: Browser.note("It's from someone else, so it can't contact $site from here: once it's installed as an artifact, the user is asked") }
+            main.post { host?.blocked(site) ?: note("It's from someone else, so it can't contact $site from here: once it's installed as an artifact, the user is asked") }
         }
 
         /**
@@ -626,7 +635,7 @@ $SHIM_AWAY
                 try {
                     val call = Tools.fromPage(name, args, limits()?.trusted == false, host?.let { h -> h::ask })
                     if (call.state == ToolCall.State.Done && name in Prefs.current.toolsLocal) keptLocal = true
-                    if (host == null && call.state == ToolCall.State.Declined) Browser.note("llamachat.tool(“$name”, $args): runs once the user opens the artifact (and confirms)")
+                    if (host == null && call.state == ToolCall.State.Declined) note("llamachat.tool(“$name”, $args): runs once the user opens the artifact (and confirms)")
                     if (call.state == ToolCall.State.Done) answer(id, call.result, null) else answer(id, null, call.result.removePrefix("Failed: "))
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -701,7 +710,7 @@ $SHIM_AWAY
             if (h == null) {
                 // By itself, on its schedule: only what the user said yes to for good.
                 if (hidden && page?.let(Artifacts::get)?.allowed?.contains(Outside.reach(place)) == true) return
-                if (!hidden) Browser.note("llamachat.fetch($url): the user is asked, once the page is saved as an artifact and they open it")
+                if (!hidden) note("llamachat.fetch($url): the user is asked, once the page is saved as an artifact and they open it")
                 throw PageFetch.Refused(if (hidden) "the user hasn't allowed $place for good, and nobody is there to ask" else "not while the page is checked in the chat: the user is asked about $place in the artifact")
             }
             if (!h.reach(place, home)) throw PageFetch.Refused("the user said no to $place")
@@ -719,11 +728,11 @@ $SHIM_AWAY
                 when {
                     hidden -> page?.let(Artifacts::get)?.let { a -> Artifacts.notify(a, title, text) }
                     h != null -> h.notify(title, text)
-                    Browser.shown && Schedules.canNotify() -> Schedules.notify(
+                    seen && Schedules.canNotify() -> Schedules.notify(
                         Schedules.CHANNEL_REMINDERS, (title + text + System.nanoTime()).hashCode(), title.ifBlank { "Llama Chat" }, text,
                         android.content.Intent(web?.context?.applicationContext ?: return@post, MainActivity::class.java),
                     )
-                    else -> Browser.note("A notification: “$title: $text”")
+                    else -> note("A notification: “$title: $text”")
                 }
             }
             return true
@@ -743,8 +752,8 @@ $SHIM_AWAY
                     val title = page?.let(Artifacts::get)?.name ?: "Llama Chat"
                     when {
                         context == null -> answer(id, null, "no page")
-                        host == null && !Browser.shown -> {
-                            Browser.note("llamachat.unlock(): shows the fingerprint prompt once the user opens the page")
+                        host == null && !seen -> {
+                            note("llamachat.unlock(): shows the fingerprint prompt once the user opens the page")
                             answer(id, null, "The user isn't looking at the page")
                         }
                         else -> answer(id, Unlock.ask(context, title, reason).toString(), null)
@@ -778,6 +787,23 @@ $SHIM_AWAY
             page?.let { Shares.done(it, key) }
         }
 
+        /** The page is in the browser, and the user looks at it. */
+        private val seen get() = told == null && Browser.shown
+
+        private fun note(text: String) = told?.invoke(text) ?: Browser.note(text)
+
+        /** `llamachat.done(result)`: a test ends with it ([PageTests]); in the browser, the model reads it with the page. */
+        var onDone: ((String) -> Unit)? = null
+
+        @JavascriptInterface
+        fun done(text: String) {
+            if (!allowed()) return
+            main.post {
+                val then = onDone
+                if (then != null) then(text) else if (host == null && !hidden) note("llamachat.done(“$text”)")
+            }
+        }
+
         /** Called by a page run hidden when its `llamachat.onWake` is done: whether it worked, and what it said. */
         var onWoke: ((Boolean, String) -> Unit)? = null
 
@@ -805,7 +831,7 @@ $SHIM_AWAY
                 val on = when {
                     host != null -> host.wake(d.toSet(), hm[0], hm[1])
                     page != null -> Schedules.wakeOf(page)?.enabled == true
-                    else -> true.also { Browser.note("llamachat.wake(${days.ifBlank { "every day" }} at $time): in the artifact, it asks the user once, then wakes the page hidden at that time") }
+                    else -> true.also { note("llamachat.wake(${days.ifBlank { "every day" }} at $time): in the artifact, it asks the user once, then wakes the page hidden at that time") }
                 }
                 answer(id, on.toString(), null)
             }
@@ -847,7 +873,7 @@ $SHIM_AWAY
                 if (p == null) {
                     val f = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.ENGLISH)
                     val times = list.map { it.second }.sorted()
-                    Browser.note("llamachat.reminders.replace: ${list.size} reminders" + (if (times.isEmpty()) "" else ", ${f.format(times.first())} to ${f.format(times.last())}") + ": set when the page runs as the user's artifact")
+                    note("llamachat.reminders.replace: ${list.size} reminders" + (if (times.isEmpty()) "" else ", ${f.format(times.first())} to ${f.format(times.last())}") + ": set when the page runs as the user's artifact")
                     return@post answer(id, list.count { it.second > System.currentTimeMillis() }.toString(), null)
                 }
                 val n = Schedules.setPageReminders(p, Artifacts.get(p)?.name ?: "A page", list)
@@ -876,8 +902,8 @@ $SHIM_AWAY
                 main.post { web?.evaluateJavascript(js, null) }
             }
             // The model checking its page out of sight: nothing said aloud, but the page goes on as if it was.
-            if (hidden || (host == null && !Browser.shown)) {
-                Browser.note("speechSynthesis said “${text.take(80)}”: it speaks when the user has the page on screen")
+            if (hidden || (host == null && !seen)) {
+                note("speechSynthesis said “${text.take(80)}”: it speaks when the user has the page on screen")
                 tell("start")
                 tell("end")
                 return

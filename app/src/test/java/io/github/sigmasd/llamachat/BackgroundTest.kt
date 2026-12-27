@@ -47,16 +47,32 @@ class BackgroundTest {
         }
         val chat = Conversation(Task.Chat).apply { persist = true }
         val agent = Conversation(Task.Agent)
-        assertTrue(params(chat, "agent").has("background") && params(chat, "wait").has("job"))
+        fun page(c: Conversation) = params(c, "open_page").getJSONObject("test").getString("description")
+        assertTrue(params(chat, "agent").has("background") && "job number" in page(chat))
         assertFalse(params(Conversation(Task.Share), "agent").has("background"))
-        assertFalse(params(agent, "wait").has("job"))
-        assertTrue(params(agent, "wait").has("seconds"))
-        assertFalse("wait" in Outside.TOOLS)
+        assertFalse("job number" in page(agent))
+        assertTrue(params(agent, "browser_screenshot").has("seconds"))
+        assertFalse("wait" in Tools.definitions(agent = true, newChat = true, local = true).toString().substringBefore("\"parameters\""))
     }
 
     @Test
-    fun waitingAgainIsNoCircle() {
-        val r = Repeats()
-        repeat(5) { assertNull(r.note(ToolCall("c", "wait", """{"seconds":60}""").apply { result = "Waited 60 s." })) }
+    fun testsOfItsPagesMayWakeItMoreOften() {
+        fun wake(test: Boolean) = Msg(Role.User, "r", shown = (if (test) Steps.TEST else "Background work is done: ") + "x", auto = true)
+        val start = listOf(Msg(Role.User, "a"))
+        assertFalse(Steps.enough(start + List(29) { wake(true) } + List(9) { wake(false) }))
+        assertTrue(Steps.enough(start + List(30) { wake(true) }))
+        assertTrue(Steps.enough(start + List(10) { wake(false) }))
+        assertFalse(Steps.enough(start + List(30) { wake(true) } + Msg(Role.User, "go on")))
+    }
+
+    @Test
+    fun theModelReadsWhatATestCameTo() {
+        val ok = PageTests.report("t/run.html", "3 of 3", false, 4, "", emptyList(), emptyList())
+        assertEquals("The test t/run.html ended after 4 s with:\n3 of 3", ok)
+        val late = PageTests.report("t/run.html", null, false, 60, "running", listOf("x is not defined"), emptyList())
+        assertTrue("didn't call llamachat.done(result) in 60 s" in late && "running" in late && late.endsWith("Errors on its pages:\n- x is not defined"))
+        assertTrue("crashed" in PageTests.report("t/run.html", null, true, 2, "", emptyList(), emptyList()))
+        val w = back(Work(5, "c", Work.Kind.Page, "t/run.html", 0).apply { result = ok; took = 4000 })
+        assertTrue("the test “t/run.html”" in w.report())
     }
 }

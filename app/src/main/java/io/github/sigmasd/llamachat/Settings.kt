@@ -126,6 +126,7 @@ class App : Application() {
         Browser.init(this)
         Schedules.init(this)
         Answering.init(this)
+        PageTests.init(this)
         Background.init(this)
         Tailscale.init(this)
         LocalNetwork.app = applicationContext

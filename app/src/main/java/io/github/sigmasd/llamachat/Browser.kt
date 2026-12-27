@@ -326,8 +326,8 @@ var yes=',user-scalable=yes,maximum-scale=10';m.content='width='+(innerWidth+1)+
         read()
     } }
 
-    /** Clicks a numbered link or button, and reads what follows. */
-    suspend fun click(n: Int): Page = withContext(Dispatchers.Main) { work {
+    /** Clicks a numbered link or button, and reads what follows, after a [pause] for a page that needs time. */
+    suspend fun click(n: Int, pause: suspend () -> Unit = {}): Page = withContext(Dispatchers.Main) { work {
         val v = view()
         val before = loads
         val ok = js(v, "(function(){var e=document.querySelector('[data-llama=\"$n\"]');if(!e)return false;e.scrollIntoView({block:'center'});e.click();return true})()")
@@ -338,11 +338,12 @@ var yes=',user-scalable=yes,maximum-scale=10';m.content='width='+(innerWidth+1)+
             load(to)
             settle(before)
         } else settle(before, navigation = false)
+        pause()
         read()
     } }
 
     /** Types into a numbered field (and presses Enter, or submits its form), and reads what follows. */
-    suspend fun type(n: Int, text: String, submit: Boolean): Page = withContext(Dispatchers.Main) { work {
+    suspend fun type(n: Int, text: String, submit: Boolean, pause: suspend () -> Unit = {}): Page = withContext(Dispatchers.Main) { work {
         val v = view()
         val before = loads
         val script = """(function(){
@@ -359,6 +360,7 @@ if(e.form){if(e.form.requestSubmit)e.form.requestSubmit();else e.form.submit();}
 return true})()"""
         if (js(v, script) != "true") throw IllegalStateException("there is no field [$n] on the page any more: read it again")
         settle(before, navigation = false)
+        pause()
         read()
     } }
 
@@ -387,36 +389,34 @@ return true})()"""
     var window: android.view.Window? = null
 
     /**
-     * The visible part of the page, as a JPEG data URL for the vision model (and the card). A WebView off
-     * screen paints nothing, so this opens the live view for a moment and copies it from the screen.
+     * The visible part of the page, as a JPEG data URL for the vision model (and the card): copied from the live
+     * view while the user has it open, else painted where nobody sees it ([unseen]).
      */
     suspend fun screenshot(): String = withContext(Dispatchers.Main) {
         val v = web ?: throw IllegalStateException("no page is open")
-        val opened = !shown
-        shown = true
-        try {
-            // In the live view's own window, not just any: the copy is taken from that window's surface.
-            withTimeoutOrNull(5_000) { while (!(v.isAttachedToWindow && v.rootView === window?.decorView && v.width > 0 && v.height > 0)) delay(100) }
-                ?: throw IllegalStateException("a screenshot needs the app on screen")
-            delay(900) // the page's first frames
-            // A window just shown may not have its surface yet ("Window doesn't have a backing surface!"): wait for it.
-            var tries = 0
-            while (true) {
-                try {
-                    return@withContext capture(v, window ?: throw IllegalStateException("a screenshot needs the app on screen"))
-                } catch (e: IllegalArgumentException) {
-                    if (++tries >= 15) throw IllegalStateException("the page didn't come on screen; try again")
-                    delay(200)
-                }
-            }
-            @Suppress("UNREACHABLE_CODE")
-            throw IllegalStateException()
-        } finally {
-            if (opened) shown = false
+        // (The user may open or close the live view meanwhile, which moves the page: then once more, the other way.)
+        repeat(2) {
+            (if (shown) live(v) else unseen(v))?.let { return@withContext jpeg(it) }
         }
+        throw IllegalStateException("Android didn't paint the page: the phone's screen may be off. Don't try again now: go by the page's text, or measure its layout with a script")
     }
 
-    private suspend fun capture(v: WebView, w: android.view.Window): String {
+    /** The page as the live view shows it, copied from that window's surface; null when it isn't on screen. */
+    private suspend fun live(v: WebView): Bitmap? {
+        withTimeoutOrNull(5_000) { while (!(v.isAttachedToWindow && v.rootView === window?.decorView && v.width > 0 && v.height > 0)) delay(100) } ?: return null
+        delay(900) // the page's first frames
+        // A window just shown may not have its surface yet ("Window doesn't have a backing surface!"): wait for it.
+        repeat(15) {
+            try {
+                return capture(v, window ?: return null)
+            } catch (_: IllegalArgumentException) {
+                delay(200)
+            }
+        }
+        return null
+    }
+
+    private suspend fun capture(v: WebView, w: android.view.Window): Bitmap? {
         val at = IntArray(2)
         v.getLocationInWindow(at)
         val bitmap = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
@@ -426,8 +426,76 @@ return true})()"""
                 { cont.resume(it == android.view.PixelCopy.SUCCESS) }, android.os.Handler(android.os.Looper.getMainLooper()),
             )
         }
-        if (!ok) throw IllegalStateException("couldn't copy the page from the screen")
-        val scaled = Bitmap.createScaledBitmap(bitmap, v.width * 720 / maxOf(v.width, 1), v.height * 720 / maxOf(v.width, 1), true)
+        return bitmap.takeIf { ok }
+    }
+
+    /**
+     * The page painted in a window of its own on a display that shows nowhere: a WebView paints only in a window, and
+     * this one neither comes up on the user's screen nor needs the app to be there. Null when Android paints nothing.
+     */
+    private suspend fun unseen(v: WebView): Bitmap? {
+        if (v.parent != null) return null // still in the live view, closing
+        v.offscreen()
+        val w = v.width
+        val h = v.height
+        val reader = android.media.ImageReader.newInstance(w, h, android.graphics.PixelFormat.RGBA_8888, 3)
+        var last: android.media.Image? = null
+        // (Each frame is taken as it comes: a full queue would hold the display at its first ones.)
+        reader.setOnImageAvailableListener({ r -> runCatching { r.acquireLatestImage() }.getOrNull()?.let { last?.close(); last = it } }, android.os.Handler(android.os.Looper.getMainLooper()))
+        var display: android.hardware.display.VirtualDisplay? = null
+        var screen: android.app.Presentation? = null
+        val holder = android.widget.FrameLayout(app)
+        try {
+            display = app.getSystemService(android.hardware.display.DisplayManager::class.java).createVirtualDisplay(
+                "page", w, h, app.resources.displayMetrics.densityDpi, reader.surface, android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
+            ) ?: return null
+            screen = android.app.Presentation(app, display.display)
+            // The keyboard and the taps stay with what the user is doing.
+            screen.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+            wrapper?.baseContext = screen.context
+            holder.addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            screen.setContentView(holder, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            screen.show()
+            withTimeoutOrNull(3_000) {
+                suspendCancellableCoroutine { cont ->
+                    v.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) { if (cont.isActive) cont.resume(Unit) }
+                    })
+                }
+            }
+            delay(900) // the page's first frames
+            withTimeoutOrNull(3_000) { while (last == null) delay(100) }
+            if (v.parent !== holder) return null // the user opened the live view, which took it
+            return last?.let(::bitmap)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("Browser", "no picture of the page", e)
+            return null
+        } finally {
+            if (v.parent === holder) {
+                holder.removeView(v)
+                wrapper?.baseContext = app
+                v.offscreen()
+            }
+            runCatching { screen?.dismiss() }
+            display?.release()
+            last?.close()
+            reader.close()
+        }
+    }
+
+    /** A frame's pixels (its rows may be padded). */
+    private fun bitmap(image: android.media.Image): Bitmap {
+        val p = image.planes[0]
+        val wide = Bitmap.createBitmap(p.rowStride / p.pixelStride, image.height, Bitmap.Config.ARGB_8888)
+        p.buffer.rewind()
+        wide.copyPixelsFromBuffer(p.buffer)
+        return if (wide.width == image.width) wide else Bitmap.createBitmap(wide, 0, 0, image.width, image.height)
+    }
+
+    private suspend fun jpeg(b: Bitmap): String {
+        val scaled = Bitmap.createScaledBitmap(b, 720, maxOf(1, b.height * 720 / b.width), true)
         val out = ByteArrayOutputStream()
         withContext(Dispatchers.Default) { scaled.compress(Bitmap.CompressFormat.JPEG, 80, out) }
         return "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)

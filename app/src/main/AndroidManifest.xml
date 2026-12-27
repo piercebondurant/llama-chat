@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Answers keep going when the user leaves the app (a background app loses the network). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- And when the screen goes off: a sleeping phone holds their steps back. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- A reminder that rings shows full screen over the lock screen, like a clock's alarm. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Scheduled tasks and reminders need the app to run in the background (the user allows it). -->

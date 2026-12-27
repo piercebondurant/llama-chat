@@ -1,0 +1,4 @@
+The model tests its own pages in the background, and goes on by itself when a test ends, with the app off screen too.
+The browser no longer comes up on your screen when the model looks at a page.
+Stop also stops Claude Code or Codex while it waits for a tool or for your tap.
+The phone doesn't sleep in the middle of an answer.

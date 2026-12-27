@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.23
+
+- The model tests its own pages in the background: a test runs out of sight, and the model goes on by itself when it ends,
+  with the app off screen too. It replaces waiting a guessed number of seconds.
+- The browser no longer comes up on your screen when the model looks at a page, and it can look while you're elsewhere.
+- What an agent, or a Termux command of up to 15 minutes, came to also reaches the model with the app off screen.
+- A message you send mid-answer, or work that ends then, no longer looks to Claude Code, Codex or opencode like an
+  interruption. This needs Llama Chat desktop 0.2.2, or acp-chat 0.7.5, on the computer.
+- Stop also stops Claude Code or Codex while it waits for a tool or for your tap: it could go on by itself later.
+- The phone doesn't sleep in the middle of an answer, unless it waits for your tap.
+- A page the model only checks says "Check", with View page. Open page is for pages meant for you.
+- A page shown inside another page gets its answers from `llamachat.ask`, `llamachat.model` and the like.
+- The model is no longer told that a page's icon is missing.
+
 ## 0.4.22
 
 - Settings → Tools says how many tokens each tool takes at the start of every chat, and what they come to for local and

@@ -176,7 +176,7 @@ object Tools {
     private val withNewChat: JSONArray by lazy {
         JSONArray().apply {
             // Kept in the history, it can also leave an agent or a command to work, and get what came of it later.
-            for (i in 0 until definitions.length()) put(if (nameAt(definitions, i) == "wait") wait(jobs = true) else definitions.get(i))
+            for (i in 0 until definitions.length()) put(if (nameAt(definitions, i) == "open_page") openPage(jobs = true) else definitions.get(i))
             handing(background = true).forEach { put(it) }
             put(
                 fn(
@@ -235,18 +235,25 @@ object Tools {
         ),
     )
 
-    private const val WAIT = 60
-    private const val WAIT_JOB = 900
+    /** The longest a browser tool waits before it looks at the page, in seconds. */
+    private const val PAUSE = 60
 
-    private fun wait(jobs: Boolean) = fn(
-        "wait",
-        "Wait some seconds, when something needs time before you look at it again (a page that plays or loads, then browser_screenshot)." +
-            if (jobs) " With job: until that background job ends, when you can't go on without it; you get what came of it." else "",
-        JSONObject().put("seconds", p("integer", "How long, at most $WAIT" + if (jobs) " (with job: the longest to wait for it, at most and by default $WAIT_JOB)" else ""))
-            .apply { if (jobs) put("job", p("integer", "Optional: the background job's number")) },
-        if (jobs) emptyList() else listOf("seconds"),
+    /** What a browser tool can be told, for a page that needs time. */
+    private fun pausing(o: JSONObject) = o.put("seconds", p("integer", "Optional: wait this long first (at most $PAUSE), for a page that needs time to load, play or answer"))
+
+    /** `open_page`: with [jobs] (a chat in the history), a long test goes on as a background job. */
+    private fun openPage(jobs: Boolean) = fn(
+        "open_page",
+        "Open a page in the app's browser and read its text back like browse (scripts run, links numbered; for your own pages, with any script errors and files that didn't load). " +
+            "A site comes up on the user's screen. An HTML file you wrote opens out of their sight, for you to check, unless you set show: " +
+            "set it when they asked for something to look at (a drawing, a game, a chart); otherwise tell them to tap View page on the step. To see how it looks, call browser_screenshot after.",
+        JSONObject().put("page", p("string", "A web address (reddit.com/r/LocalLLaMA), or your file's path (fajr/index.html)"))
+            .put("show", p("boolean", "For your own page: bring it up on the user's screen, when they asked for something to see (a drawing, a game) or to see it now"))
+            .put("test", p("boolean", "true: the page is a test you wrote: it does its checks by itself, waits for what it needs (your app in an iframe, a model's answer), then calls llamachat.done(result) with a text. It runs out of sight in a browser of its own. " +
+                if (jobs) "You get the result at once if it ends within seconds; else a job number, and the result in this chat when it ends, even after your answer ended: go on with something else, or end your answer." else "You get the result when it ends."))
+            .put("seconds", p("integer", "With test: its time limit (default ${PageTests.SECONDS}, at most ${PageTests.MAX})")),
+        listOf("page"),
     )
-
 
     private val definitions: JSONArray = JSONArray().apply {
         put(fn("web_search", "Search the web. Returns titles, links and snippets.", JSONObject().put("query", p("string", "What to search for")), listOf("query")))
@@ -268,16 +275,16 @@ object Tools {
                 listOf("url"),
             ),
         )
-        put(fn("browser_click", "Click a numbered link or button on the browser's page, and read the page that follows. A link's number from a page read before opens it too.", JSONObject().put("number", p("integer", "The [number] from the page")), listOf("number")))
+        put(fn("browser_click", "Click a numbered link or button on the browser's page, and read the page that follows. A link's number from a page read before opens it too.", pausing(JSONObject().put("number", p("integer", "The [number] from the page"))), listOf("number")))
         put(
             fn(
                 "browser_type",
                 "Type into a numbered field on the browser's page (a search box), press Enter, and read the page that follows.",
-                JSONObject().put("number", p("integer", "The field's [number]")).put("text", p("string", "What to type")).put("submit", p("boolean", "Press Enter after (default true)")),
+                pausing(JSONObject().put("number", p("integer", "The field's [number]")).put("text", p("string", "What to type")).put("submit", p("boolean", "Press Enter after (default true)"))),
                 listOf("number", "text"),
             ),
         )
-        put(fn("browser_screenshot", "See the browser's page as an image (for pictures, charts, layouts).", JSONObject(), emptyList()))
+        put(fn("browser_screenshot", "See the browser's page as an image (for pictures, charts, layouts). The user sees nothing of it but the picture.", pausing(JSONObject()), emptyList()))
         put(
             fn(
                 "open_url",
@@ -452,7 +459,6 @@ object Tools {
                 emptyList(),
             ),
         )
-        put(wait(jobs = false))
         put(
             fn(
                 "calculate",
@@ -581,17 +587,7 @@ object Tools {
                 listOf("artifact", "name", "description", "category", "screenshots", "try"),
             ),
         )
-        put(
-            fn(
-                "open_page",
-                "Open a page in the app's browser and read its text back like browse (scripts run, links numbered; for your own pages, with any script errors and files that didn't load). " +
-                    "A site comes up on the user's screen. An HTML file you wrote opens out of their sight, for you to check (the step's card lets them open it), unless you set show: " +
-                    "set it when they asked for something to look at (a drawing, a game, a chart); otherwise tell them to tap Open page on the step. To see how it looks, call browser_screenshot after.",
-                JSONObject().put("page", p("string", "A web address (reddit.com/r/LocalLLaMA), or your file's path (fajr/index.html)"))
-                    .put("show", p("boolean", "For your own page: bring it up on the user's screen, when they asked for something to see (a drawing, a game) or to see it now")),
-                listOf("page"),
-            ),
-        )
+        put(openPage(jobs = false))
     }
 
     /** Things that leave the app or change the phone wait for a tap; reading and harmless ones run at once. */
@@ -680,6 +676,9 @@ object Tools {
         }
     }
 
+    /** The page of an open_page call is for the user: a site, or one of the model's own it means to show them; else it only checks it. */
+    fun shows(call: ToolCall) = call.name == "open_page" && !call.args.optBoolean("test") && (call.args.optBoolean("show") || Files.pathOf(target(call.args)) == null)
+
     /** One line for the card (with why it asks, when it's only because of what the chat read). */
     fun describe(call: ToolCall): String = if (call.leaving && call.state == ToolCall.State.Confirm) {
         val a = call.args
@@ -691,7 +690,8 @@ object Tools {
         val a = call.args
         return when (call.name) {
             "agent" -> (if (a.optBoolean("local")) "Local agent" else "Agent") + (by(call)?.let { " ($it)" } ?: "") + ": " + a.optString("task").lineSequence().first().let { if (it.length > 90) it.take(90).substringBeforeLast(' ') + "…" else it } + beside(a)
-            "wait" -> if (a.has("job")) "Wait for background job ${a.optInt("job")}" else "Wait ${a.optInt("seconds").coerceIn(1, WAIT)} s"
+            // (No tool any more: for the chats that have one.)
+            "wait" -> if (a.has("job")) "Wait for background job ${a.optInt("job")}" else "Wait ${a.optInt("seconds")} s"
             "web_search" -> "Search: ${a.optString("query")}"
             "read_page" -> "Read ${short(a.optString("url"))}" + (a.optJSONArray("keep")?.takeIf { it.length() > 0 }?.let { k -> " (" + (0 until k.length()).joinToString(", ") { k.optString(it) } + ")" } ?: "") +
                 (a.optInt("offset").takeIf { it > 0 }?.let { " from $it" } ?: "")
@@ -762,7 +762,7 @@ object Tools {
             "read_file" -> a.optString("path").takeIf { it.isNotBlank() }?.let { p -> "Read $p" + (a.optString("find").takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") + (a.optInt("line").takeIf { it > 1 }?.let { " from line $it" } ?: "") } ?: "List files"
             "delete_file" -> "Delete ${a.optString("path")}"
             "install_skill" -> "Add the skill " + a.optString("path").trimEnd('/').substringAfterLast('/').removeSuffix(".zip").removeSuffix(".md")
-            "open_page" -> target(a).let { u -> "Open " + (Files.pathOf(u) ?: short(u)) }
+            "open_page" -> target(a).let { u -> (if (a.optBoolean("test")) "Test " else if (shows(call)) "Open " else "Check ") + (Files.pathOf(u) ?: short(u)) }
             "save_artifact" -> a.optString("update").takeIf { it.isNotBlank() }?.let { "Update artifact “$it”" }
                 ?: "Save artifact “${a.optString("name").ifBlank { a.optString("page") }}”"
             "artifacts" -> when (a.optString("action")) {
@@ -814,7 +814,7 @@ object Tools {
     }
 
     /** Tools that belong to a chat: a page's `llamachat.tool` can't use them. */
-    private val chatOnly = setOf("agent", "termux", "wait", "list_models", "new_chat", "save_artifact", "artifacts", "publish_artifact", "publish_skill", "open_page", "browser_screenshot", "search_email", "read_email")
+    private val chatOnly = setOf("agent", "termux", "list_models", "new_chat", "save_artifact", "artifacts", "publish_artifact", "publish_skill", "open_page", "browser_screenshot", "search_email", "read_email")
 
     /** The tools that read email, which anyone can have written to steer the model. */
     val mailReading = setOf("search_email", "read_email")
@@ -979,9 +979,10 @@ object Tools {
                 }
                 call.name == "termux" && beside -> left(Background.termux(chat!!.id, call.args.optString("command"), call.args.optInt("seconds", Background.SECONDS), termux!!.folder, local))
                 call.name == "agent" -> agent(call, unattended, mail, notes, local, on)
-                call.name == "wait" -> waited(call, chat)
+                call.name == "wait" -> throw IllegalStateException("there is no wait any more. For background work, end your answer: you're given what comes of it in this chat. For a page that needs time, give seconds to browser_click, browser_type or browser_screenshot, or test it with open_page")
+                call.name == "open_page" && call.args.optBoolean("test") -> tested(call, chat?.takeIf { it.persist && it.task == Task.Chat && !unattended }, local)
                 call.skill != null -> SkillGallery.use(call.skill!!, chat?.id ?: throw IllegalStateException("a skill is used in a chat"))
-                else -> execute(context, call, unattended, history, termux, on)
+                else -> execute(context, call, unattended, history, termux, on) { pause(call, chat) }
             }
             call.state = ToolCall.State.Done
             result
@@ -995,42 +996,36 @@ object Tools {
     }
 
     /** What the model is told of work left beside the chat. */
-    private fun left(w: Work) = "Started in the background, as job ${w.id}. You'll be given what comes of it in this chat when it's done: don't wait for it unless you can't go on without it. The user sees it running, and can stop it."
+    private fun left(w: Work) = "Started in the background, as job ${w.id}. You'll be given what comes of it in this chat when it's done: go on with something else, or end your answer if you can't go on without it. The user sees it running, and can stop it."
 
     private fun beside(a: JSONObject) = if (a.optBoolean("background")) " (in the background)" else ""
 
-    /** The `wait` tool: it ends early when the user skips it, or writes, as what they say may change things. */
-    private suspend fun waited(call: ToolCall, chat: Conversation?): String = withContext(Dispatchers.Main) {
-        val a = call.args
-        val from = android.os.SystemClock.elapsedRealtime()
-        fun spent() = android.os.SystemClock.elapsedRealtime() - from
-        val wrote = { chat?.queued?.isNotEmpty() == true }
-        if (!a.has("job")) {
-            val ms = a.optInt("seconds").coerceIn(1, WAIT) * 1000L
-            while (spent() < ms && !wrote() && !call.skipped) kotlinx.coroutines.delay(minOf(200, ms - spent()).coerceAtLeast(1))
-            return@withContext if (call.skipped) "The user skipped the rest of the wait, after ${spent() / 1000} s: what it was for may be done already. Look at it now, and go on." else if (spent() < ms) "Stopped waiting after ${spent() / 1000} s: the user wrote something." else "Waited ${ms / 1000} s."
-        }
-        val w = Background.of(chat?.id.orEmpty()).firstOrNull { it.id == a.optInt("job") }
-            ?: throw IllegalStateException("this chat has no background job ${a.optInt("job")}: it ended and you were given what came of it, or the user stopped it")
-        val ms = a.optInt("seconds", WAIT_JOB).coerceIn(1, WAIT_JOB) * 1000L
-        while (w.running && w in Background.list && spent() < ms && !wrote() && !call.skipped) kotlinx.coroutines.delay(200)
-        // The user may have seen it end, with its answer lost on the way: Termux is asked.
-        if (call.skipped && w.running) Background.resume()
-        when {
-            w !in Background.list -> "The user stopped job ${w.id}."
-            !w.running -> {
-                // (another chat's rules, kept: a local job's result is for local models)
-                if (w.local && chat?.answeringOn?.let(Local::of) == false) throw IllegalStateException("job ${w.id} ended, but what came of it is for a local model")
-                Background.taken(listOf(w))
-                if (w.mailed) chat?.mailed = true
-                if (w.noted) chat?.noted = true
-                w.result.orEmpty()
-            }
-            call.skipped -> "The user skipped the wait: go on without it, and don't wait for job ${w.id} again. It hasn't said it's done yet, but they may have seen that it is; look for what it made if you need it. You'll be given what comes of it."
-            wrote() -> "Job ${w.id} is still running. Stopped waiting: the user wrote something."
-            else -> "Job ${w.id} is still running after ${Work.span(System.currentTimeMillis() - w.at)}. You'll be given what comes of it: end your answer, or wait again."
+    /** A test of the model's own page: its result, or in [chat], when it takes longer, the job it goes on as. */
+    private suspend fun tested(call: ToolCall, chat: Conversation?, local: Boolean): String {
+        val path = Files.pathOf(target(call.args)) ?: throw IllegalStateException("only a page of your own can be a test: give your file's path")
+        if (!withContext(Dispatchers.IO) { Files.exists(path) }) throw IllegalStateException("there is no file “$path”: write it first")
+        PageTests.refusal(path)?.let { throw IllegalStateException(it) }
+        val seconds = call.args.optInt("seconds", PageTests.SECONDS).coerceIn(1, PageTests.MAX)
+        if (chat == null) return PageTests.run(path, seconds)
+        val (job, result) = Background.page(chat.id, path, seconds, local)
+        return job?.let(::left) ?: result
+    }
+
+    /** The seconds a browser tool gives the page first; fewer when the user skips them, or writes, as that may change things. */
+    private suspend fun pause(call: ToolCall, chat: Conversation?) = withContext(Dispatchers.Main) {
+        val until = android.os.SystemClock.elapsedRealtime() + pause(call.args) * 1000L
+        while (!call.skipped && chat?.queued?.isNotEmpty() != true) {
+            val left = until - android.os.SystemClock.elapsedRealtime()
+            if (left <= 0) break
+            kotlinx.coroutines.delay(minOf(200, left))
         }
     }
+
+    /** The seconds a browser tool was told to give the page (0: none). */
+    fun pause(a: JSONObject) = a.optInt("seconds").coerceIn(0, PAUSE)
+
+    /** The tools that can be told to. */
+    val pausing = setOf("browser_click", "browser_type", "browser_screenshot")
 
     /** Runs an agent's conversation to its answer; stopping the answer that started it stops the agent too. */
     private suspend fun agent(call: ToolCall, unattended: Boolean, mail: Boolean, notes: Boolean, local: Boolean, on: Pair<Server, String>?): String = withContext(Dispatchers.Main) {
@@ -1051,7 +1046,7 @@ object Tools {
         }
     }
 
-    private suspend fun execute(context: Context, call: ToolCall, unattended: Boolean, history: List<Msg> = emptyList(), termux: Termux.Session? = null, on: Pair<Server, String>? = null): String {
+    private suspend fun execute(context: Context, call: ToolCall, unattended: Boolean, history: List<Msg> = emptyList(), termux: Termux.Session? = null, on: Pair<Server, String>? = null, pause: suspend () -> Unit = {}): String {
         val a = call.args
         fun start(intent: Intent) {
             if (context === app) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1077,12 +1072,13 @@ object Tools {
                 } ?: ("(keep works on JSON only; this is a page.)\n" + part(page, a.optInt("offset")))
             }
             "browse" -> part(browsed(call, Browser.open(a.optString("url"))) ?: return checkNote, 0)
-            "browser_click" -> part(browsed(call, Browser.click(a.optInt("number"))) ?: return checkNote, 0)
-            "browser_type" -> part(browsed(call, Browser.type(a.optInt("number"), a.optString("text"), a.optBoolean("submit", true))) ?: return checkNote, 0)
+            "browser_click" -> part(browsed(call, Browser.click(a.optInt("number"), pause)) ?: return checkNote, 0)
+            "browser_type" -> part(browsed(call, Browser.type(a.optInt("number"), a.optString("text"), a.optBoolean("submit", true), pause)) ?: return checkNote, 0)
             "browser_screenshot" -> {
                 call.browser = true
                 call.page = Browser.url.takeIf { it.isNotBlank() }
                 val path = Files.pathOf(Browser.url)
+                pause()
                 val picture = Browser.screenshot()
                 call.images = listOf(picture)
                 val kept = Publish.keep(path?.takeIf { it == Files.pathOf(Browser.url) }, picture)

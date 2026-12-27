@@ -536,7 +536,7 @@ fun BackgroundWork(c: Conversation, modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHigh).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        val name = if (w.kind == Work.Kind.Agent) "Agent" else "Termux"
+                        val name = when (w.kind) { Work.Kind.Agent -> "Agent"; Work.Kind.Termux -> "Termux"; Work.Kind.Page -> "Page test" }
                         Text(
                             if (w.running) "$name in the background · ${Work.span((now - w.at).coerceAtLeast(0))}" else "$name: done, not read yet",
                             style = MaterialTheme.typography.labelSmall, color = colors.outline,
@@ -741,8 +741,8 @@ fun ToolCard(call: ToolCall) {
             }
         }
         // The user may see before the model that what it waits for is done.
-        if (call.name == "wait" && call.state == ToolCall.State.Running) {
-            Row(Modifier.padding(start = 28.dp, top = 8.dp)) { Pill(if (call.skipped) "Skipping…" else "Skip", enabled = !call.skipped) { call.skipped = true } }
+        if (call.name in Tools.pausing && Tools.pause(call.args) > 0 && call.state == ToolCall.State.Running) {
+            Row(Modifier.padding(start = 28.dp, top = 8.dp)) { Pill(if (call.skipped) "Skipping…" else "Skip the ${Tools.pause(call.args)} s", enabled = !call.skipped) { call.skipped = true } }
         }
         // Reminders and tasks that Android may hold back: what's missing, with its settings screen, read again
         // when the user comes back from there (once it's fixed, the line goes).
@@ -766,7 +766,7 @@ fun ToolCard(call: ToolCall) {
             Row(Modifier.padding(start = 28.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 call.images.firstOrNull()?.let { Thumbnail(it, 96.dp) { big = true } }
                 when {
-                    page != null -> Pill(if (call.name == "open_page") "Open page" else "View page", filled = call.name == "open_page") { Browser.show(page) }
+                    page != null -> Tools.shows(call).let { its -> Pill(if (its) "Open page" else "View page", filled = its) { Browser.show(page) } }
                     Browser.url.isNotBlank() -> Pill("View page") { Browser.shown = true }
                 }
             }
