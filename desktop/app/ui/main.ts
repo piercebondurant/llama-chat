@@ -16,6 +16,7 @@ import { Picker } from "./picker.ts";
 import { ChatList } from "./chat-list.ts";
 import { type Efforts, EffortMenu, nameOf } from "./effort.ts";
 import { Library } from "./library.ts";
+import { drawQr } from "./qr.ts";
 import { Recorder } from "./voice.ts";
 import { browserPanel } from "./browser-panel.ts";
 
@@ -723,6 +724,11 @@ function openSettings() {
       <div class="buttons" id="set-adapters-row" hidden><button id="set-adapters">Get the adapters</button></div>
       <label class="switch"><input type="checkbox" id="set-agents-tailnet" /> Share them with my devices on my tailnet</label>
       <p class="hint" id="set-agents-share">Your phone can then use them while Llama Chat is open here. Only devices signed in to your own Tailscale account get in.</p>
+      <div class="buttons" id="set-agents-qr-row" hidden><button id="set-agents-qr" aria-expanded="false" aria-controls="set-agents-qr-box">Show QR code</button></div>
+      <figure id="set-agents-qr-box" hidden>
+        <canvas role="img" aria-label="QR code of the address"></canvas>
+        <figcaption class="hint">In Llama Chat on your phone: Settings, Scan QR code.</figcaption>
+      </figure>
     </section>
     <section id="set-ask-box">
       <h2>Other AIs</h2>
@@ -780,6 +786,10 @@ function openSettings() {
     );
   $<HTMLInputElement>("set-agents").onchange = (e) =>
     post("agents", { on: (e.target as HTMLInputElement).checked }).catch(fail);
+  $("set-agents-qr").onclick = () => {
+    $("set-agents-qr-box").hidden = !$("set-agents-qr-box").hidden;
+    renderAgents();
+  };
   $<HTMLInputElement>("set-agents-tailnet").onchange = (e) =>
     post("agents", { tailnet: (e.target as HTMLInputElement).checked }).catch(fail);
   $("set-adapters").onclick = () => post("agents-install").catch(fail);
@@ -862,12 +872,23 @@ function renderAgents() {
   $("set-adapters-row").hidden = a.adapters.installed || a.adapters.installing;
   const share = $("set-agents-share");
   const where = a.tailnet[0];
-  share.textContent =
-    on && shared && a.state === "on" && where && a.port
-      ? `On your phone, add the server http://${where}:${a.port}/v1 (no key). Only devices signed in to your own Tailscale account get in.`
-      : shared && on && a.state === "on"
-        ? "Waiting for Tailscale: is it running on this computer?"
-        : "Your phone can then use them while Llama Chat is open here. Only devices signed in to your own Tailscale account get in.";
+  const address = on && shared && a.state === "on" && where && a.port ? `http://${where}:${a.port}/v1` : null;
+  share.textContent = address
+    ? `On your phone, add the server ${address} (no key). Only devices signed in to your own Tailscale account get in.`
+    : shared && on && a.state === "on"
+      ? "Waiting for Tailscale: is it running on this computer?"
+      : "Your phone can then use them while Llama Chat is open here. Only devices signed in to your own Tailscale account get in.";
+  // the address as a QR code, for the phone to scan; gone with the address
+  $("set-agents-qr-row").hidden = !address;
+  const box = $("set-agents-qr-box");
+  if (!address) box.hidden = true;
+  $("set-agents-qr").textContent = box.hidden ? "Show QR code" : "Hide QR code";
+  $("set-agents-qr").setAttribute("aria-expanded", String(!box.hidden));
+  const canvas = box.querySelector("canvas")!;
+  if (address && !box.hidden && canvas.dataset.text !== address) {
+    drawQr(canvas, address);
+    canvas.dataset.text = address;
+  }
 }
 
 /** The open Settings' part on other AIs' requests (`llama-chat ask`): the switches, their model, the skill. */

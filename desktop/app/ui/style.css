@@ -1297,6 +1297,16 @@ details.tool .result {
 #set-agents-status.error {
   color: var(--danger);
 }
+#set-agents-qr-row {
+  margin-top: 10px;
+}
+#set-agents-qr-box {
+  margin: 12px 0 0;
+}
+#set-agents-qr-box canvas {
+  display: block;
+  border-radius: 6px;
+}
 .sheet .server {
   display: flex;
   align-items: center;
