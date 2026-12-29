@@ -9,7 +9,7 @@ android {
     defaultConfig {
         applicationId = "io.github.sigmasd.llamachat"
         minSdk = 29
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 38
         versionName = "0.4.25"
     }
