@@ -35,12 +35,14 @@ android {
     }
     buildTypes {
         debug {
-            // Debug builds install beside the release one.
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-dev"
-            resValue("string", "app_name", "Llama Chat Dev")
+            // Debug builds install beside the release one. The build workflow can pass -PappIdSuffix,
+            // -PversionSuffix and -PappLabel to brand one (e.g. the custom branch: "Llama Chat Custom").
+            applicationIdSuffix = providers.gradleProperty("appIdSuffix").orNull?.let { ".$it" } ?: ".debug"
+            versionNameSuffix = "-dev" + (providers.gradleProperty("versionSuffix").orNull ?: "")
+            val label = providers.gradleProperty("appLabel").orNull ?: "Llama Chat Dev"
+            resValue("string", "app_name", label)
             // told apart from the release one at a glance: in the share sheet, the launcher and the widgets
-            resValue("string", "ask", "Ask Llama Chat Dev")
+            resValue("string", "ask", "Ask $label")
             resValue("color", "icon_background", "#FFC2410C")
         }
         release {
