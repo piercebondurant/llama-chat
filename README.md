@@ -1,15 +1,14 @@
 # Llama Chat
 
 An Android app for your own AI models. It works with any OpenAI-compatible server (llama-server, Ollama,
-vLLM or a hosted API), and it is built into Android rather than being a chat screen alone.
+vLLM or a hosted API) and with AI providers directly, and it is built into Android rather than being a chat screen alone.
 
 It talks to models on your own PC over [Tailscale](https://tailscale.com): local models through
 [llamatop](https://github.com/sigmaSd/llamatop), or Claude Code, Codex and opencode on your own subscription
 through the Llama Chat desktop app.
 
-**New in 0.4.19: long chats and big files.** Type `/compact` and your model goes on from a summary, with the older
-messages still there to read. It reads long files a part at a time, agents can use Termux, and pages it makes can reach
-a TV or a lamp on your Wi-Fi.
+**New in 0.4.26: no server needed.** Pick an AI provider in Settings (OpenAI, Anthropic, Google, OpenRouter and more than
+300 others) and paste your key, or try Kilo's free models with no account at all.
 
 **The [skills gallery](https://sigmasd.github.io/llama-chat-artifacts/skills/)** has skills people wrote for their
 models. [install-shizuku](https://sigmasd.github.io/llama-chat-artifacts/s/install-shizuku/) gives yours Android's own
@@ -48,6 +47,8 @@ Put the phone and your PC on the same Tailscale network, then pick what answers 
   Chat [desktop app](https://github.com/sigmaSd/llama-chat/releases?q=desktop), and turn on **Settings →
   Agents** and **Share them with my devices on my tailnet**. In Llama Chat on the phone, add the server
   `http://<your PC's name>:9932/v1`. Keep the desktop app open while you use them.
+- **An AI provider**: **Settings → Add an AI provider**, then its key. Kilo needs none for its free models, whose makers
+  may keep what you write.
 - **Any other server** (llama-server, Ollama, vLLM, a hosted API): type its address and key in Settings.
 
 Each server's models show up in the same picker, so one chat can use Claude and the next a local model.

@@ -83,6 +83,14 @@ function run(id, code) {
             override fun onPageFinished(view: WebView, url: String) {
                 loaded.complete(Unit)
             }
+
+            // Android took the pages' process back: unhandled, it closes the whole app.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                view.destroy()
+                if (web === view) web = null
+                loaded.complete(Unit) // (what was asked runs out of time)
+                return true
+            }
         }
         loadDataWithBaseURL("https://calc.invalid/", PAGE, "text/html", "utf-8", null)
     }.also { web = it }

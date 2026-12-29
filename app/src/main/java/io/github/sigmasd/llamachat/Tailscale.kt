@@ -114,6 +114,7 @@ object Tailscale {
 
     /** Whether [baseUrl] may be reached through Tailscale: one of its addresses or names, or a computer's name alone ("my-pc"). */
     internal fun through(baseUrl: String): Boolean {
+        if (Providers.idOf(baseUrl) != null) return false
         val host = hostOf(baseUrl)
         return own(host) || host.endsWith(".ts.net") || (host != "localhost" && '.' !in host && !host.startsWith("[") && host.any { it.isLetter() })
     }

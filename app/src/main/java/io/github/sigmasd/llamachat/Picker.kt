@@ -149,6 +149,9 @@ object Picker {
         }
     }
 
+    /** Those that cost nothing: providers' free models, and what runs on the user's own computer ([local]). */
+    fun free(models: List<Model>, local: (Model) -> Boolean): List<Model> = models.filter { it.free || local(it) }
+
     /** Not in the list: an agent's "default", the same as its own entry. */
     fun hidden(m: Model, models: List<Model>) = place(m, models).hidden
 

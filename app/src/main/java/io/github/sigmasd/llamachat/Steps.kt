@@ -30,6 +30,25 @@ object Steps {
     /** What a call made without tools gets. */
     const val NOT_RUN = "Not run: this answer has no more tools."
 
+    /** How an answer ended whose connection closed without saying that it was over. */
+    const val UNFINISHED = "unfinished"
+
+    /** Whether an answer that ended for this reason was cut: its last call may be half written, even one that reads as whole. */
+    fun cut(reason: String?) = reason == "length" || reason == "content_filter" || reason == UNFINISHED
+
+    /** How often in a row a model may try again after its calls were cut. */
+    const val CUTS = 3
+
+    /** What a call in an answer that was cut gets. */
+    const val CUT = "Not run: your answer reached its length limit while you were writing it, so this call may be incomplete. Make the call again, shorter (a long file in several parts)."
+
+    /** The same, for the user, once the model isn't asked again. */
+    fun stopped(reason: String?) = when (reason) {
+        "content_filter" -> "The provider stopped this answer (its content filter), so what the model was about to do wasn't done."
+        UNFINISHED -> "The connection closed before the answer was over, so what the model was about to do wasn't done."
+        else -> "The answers were cut at the model's length limit $CUTS times, so what it was about to do wasn't done. Ask for it in smaller parts."
+    }
+
     /** The steps taken since the user's last message. */
     fun taken(messages: List<Msg>): Int = messages.takeLastWhile { it.role != Role.User || it.auto }.count { it.role == Role.Assistant }
 }

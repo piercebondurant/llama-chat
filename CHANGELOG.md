@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.26
+
+- AI providers without a server of your own: Settings → Add an AI provider lists more than 300 (OpenAI, Anthropic,
+  Google, OpenRouter, Groq…). Paste your key, and their models join the others. The app talks to them directly.
+- Start with nothing to set up: Kilo's free models answer without an account. Their makers may keep what you write, so
+  the app says so first.
+- "Free only" in the model list, and in the list of providers those with free models.
+- On Android 17, the assistant can be given the screen again: "Ask about screen" was missing, as Android now wants an
+  assistant to declare that it uses it. Thanks to piercebondurant for finding out where it went wrong.
+- An answer cut at the model's length limit no longer runs the half-written action it ends with. The model tries again
+  with less, and after three times the app stops and says so.
+- A scheduled task for local models only stays so when the model changes it, and never runs on a cloud one.
+- An artifact that's told a model is local gets the local one, also when a cloud server has one of the same name.
+- Android closing the process of the app's web pages no longer closes the app.
+- The licenses of the code the providers need are in Settings, under About.
+
 ## 0.4.25
 
 - Restoring a backup whose file is cut short (a copy that didn't finish, say) could delete what's on the phone before it

@@ -891,6 +891,17 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
         saveServer()
         scanNote = if (isUrl) "Address filled from the QR code." else "API key filled from the QR code."
     }
+    // Choosing a provider to add (""), or changing the one at this address.
+    var provider by rememberSaveable { mutableStateOf<String?>(null) }
+    var licenses by rememberSaveable { mutableStateOf(false) }
+    if (licenses) {
+        LicensesScreen { licenses = false }
+        return
+    }
+    provider?.let { at ->
+        ProvidersScreen(s.servers.firstOrNull { it.baseUrl == at }) { provider = null }
+        return
+    }
     BackHandler(scanning) { scanning = false }
     if (scanning) {
         QrScanner(
@@ -904,7 +915,7 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${server.name}?") },
-            text = { Text("${server.baseUrl}\nIts models leave the list" + if (server.apiKey.isNotBlank()) ", and its key is forgotten." else ".") },
+            text = { Text((if (Providers.idOf(server.baseUrl) != null) "" else "${server.baseUrl}\n") + "Its models leave the list" + if (server.apiKey.isNotBlank() || server.settings.isNotEmpty()) ", and its key is forgotten." else ".") },
             confirmButton = {
                 TextButton(onClick = {
                     Prefs.removeServer(server.baseUrl)
@@ -932,9 +943,10 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
         ) {
             Text("Servers", style = MaterialTheme.typography.titleMedium)
             if (s.servers.isEmpty()) {
+                TryFree(done = close)
                 Text(
-                    "Llama Chat works with any OpenAI-compatible server: llamatop's gateway, acp-chat's gateway (Claude, Codex, opencode), " +
-                        "llama-server, Ollama, vLLM or a hosted API. Enter its address and key, or scan them from QR codes.",
+                    "Or use your own: an AI provider you have a key for, or any OpenAI-compatible server: llamatop's gateway, acp-chat's gateway (Claude, Codex, opencode), " +
+                        "llama-server, Ollama or vLLM. For a server, enter its address and key, or scan them from QR codes.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             } else {
@@ -950,13 +962,17 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(server.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(server.baseUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (Providers.unkeyed(server)) "Its key is missing" else if (Providers.keyless(server)) "No key: free models only" else if (Providers.idOf(server.baseUrl) != null) "AI provider" else server.baseUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         when {
                             error != null -> Text(error, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                             count > 0 -> Text("$count model${if (count == 1) "" else "s"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     TextButton(onClick = {
+                        if (Providers.idOf(server.baseUrl) != null) {
+                            provider = server.baseUrl
+                            return@TextButton
+                        }
                         clearForm()
                         editing = server.baseUrl
                         url = server.baseUrl
@@ -965,6 +981,7 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
                     }) { Text("Change") }
                     TextButton(onClick = { removing = server }) { Text("Remove") }
                 }
+                if (Providers.idOf(server.baseUrl) != null) return@forEach // always cloud: nothing to say
                 // Whether its models run at home: worked out when nothing was said, and the user has the last word.
                 val listed = Models.list.firstOrNull { it.server == server.baseUrl && it.isChat }
                 val local = Local.of(server, listed?.id.orEmpty(), listed)
@@ -987,6 +1004,7 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
                     Switch(checked = local, onCheckedChange = { Prefs.setLocal(server.baseUrl, it) }, modifier = Modifier.semantics { contentDescription = "${server.name} is local" })
                 }
             }
+            OutlinedButton(onClick = { provider = "" }) { Text("Add an AI provider") }
             Text(
                 if (editing != null) "Change ${s.servers.firstOrNull { it.baseUrl == editing }?.name ?: "the server"}" else "Add a server",
                 style = MaterialTheme.typography.titleSmall,
@@ -1183,6 +1201,7 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
                 OutlinedButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL))) }) { Text("Source code") }
                 OutlinedButton(onClick = { Browser.show(Gallery.SITE) }) { Text("Artifacts gallery") }
             }
+            TextButton(onClick = { licenses = true }) { Text("Licenses of the code it includes") }
             Spacer(Modifier.height(24.dp))
         }
     }

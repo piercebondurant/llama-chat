@@ -15,6 +15,7 @@ object Local {
 
     /** Whether [id], a model of [s], runs on the user's own computer. [listed]: the model as the server lists it, when it did. */
     fun of(s: Server, id: String, listed: Model? = null): Boolean {
+        if (Providers.idOf(s.baseUrl) != null) return false
         s.local?.let { return it }
         val owner = listed?.owner?.ifBlank { null } ?: s.owner
         if (owner == "acp-chat" || listed?.agent?.isNotBlank() == true || HOSTED.containsMatchIn(id)) return false

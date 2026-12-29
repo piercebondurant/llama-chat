@@ -61,6 +61,12 @@ object PageRuns {
                     woken = true
                     view.evaluateJavascript("window.__llamachatWake?window.__llamachatWake():'none'") { if (it == "\"none\"") done.complete(false to "The page didn't load") }
                 }
+
+                // Android took the pages' process back: unhandled, it closes the whole app.
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    done.complete(false to "Android closed the page (too little memory?)")
+                    return true
+                }
             }
             w.webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(m: ConsoleMessage): Boolean {

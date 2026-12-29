@@ -1,0 +1,5 @@
+AI providers without a server of your own: pick one of more than 300 in Settings and paste your key. Kilo's free models need no account.
+"Free only" in the model list.
+Android 17: the assistant can be given the screen again.
+An answer cut at its length limit no longer runs a half-written action.
+Scheduled tasks for local models never run on a cloud one.

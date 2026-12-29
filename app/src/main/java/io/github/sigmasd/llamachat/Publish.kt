@@ -164,6 +164,12 @@ object Publish {
                 override fun onPageFinished(view: WebView, url: String) {
                     view.evaluateJavascript("JSON.stringify(Object.entries(localStorage))") { read.complete(it) }
                 }
+
+                // Android took the pages' process back: unhandled, it closes the whole app.
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    read.complete(null)
+                    return true
+                }
             }
             w.loadDataWithBaseURL("https://${Files.PUBLISH_HOST}/", "<!doctype html><title></title>", "text/html", "utf-8", null)
             entries(withTimeoutOrNull(5_000) { read.await() })

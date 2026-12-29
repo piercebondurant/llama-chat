@@ -58,6 +58,10 @@ data class Model(
     val opens: String = "",
     /** Its server sends a sign of life this often (seconds) while it works, when asked (llamatop's `meta.heartbeat`); 0: it doesn't. */
     val heartbeat: Double = 0.0,
+    /** Takes tools (a provider lists which of its models don't). */
+    val tools: Boolean = true,
+    /** A provider's model that costs nothing. */
+    val free: Boolean = false,
 ) {
     val isChat get() = kind != "transcribe"
 }
@@ -66,10 +70,14 @@ sealed interface Event {
     data class Text(val reasoning: String?, val content: String?) : Event
     /** A piece of a tool call: its name and id come first, its arguments (JSON text) in pieces. */
     data class ToolDelta(val index: Int, val id: String?, val name: String?, val arguments: String?) : Event
+    /** Why the answer ended, as the chat API says it: "stop", "tool_calls", "length" (it was cut)… */
+    data class Finish(val reason: String) : Event
     /** What the agent is doing meanwhile (acp-chat's gateway: the tool it's using, "" once done). */
     data class Status(val text: String) : Event
     /** How much of the prompt llama-server has read, before the first word (it reads a long chat in batches). */
     data class Progress(val done: Int, val total: Int) : Event
+    /** What a provider wants back with this answer, as it gave it ([Msg.providerState]). */
+    data class State(val text: String) : Event
     /** The connection was lost: what came of this answer is void, it's asked again. */
     data object Lost : Event
     /** The server is reached again after [Lost], and starts the answer over. */
@@ -88,7 +96,7 @@ class GatewayError(message: String) : IOException(message)
  * API… Each request goes to its model's server.
  */
 object Gateway {
-    private val http = OkHttpClient.Builder()
+    internal val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         // The first bytes can take a long while: picking a run that isn't up starts it, llamatop answers one
         // request at a time (this one waits for the others), and a long chat is read again when its cache is
@@ -103,7 +111,7 @@ object Gateway {
     }
 
     /** A server's models, each marked with the server. */
-    suspend fun models(s: Server): List<Model> = withContext(Dispatchers.IO) {
+    suspend fun models(s: Server): List<Model> = if (Providers.idOf(s.baseUrl) != null) Providers.models(s) else withContext(Dispatchers.IO) {
         stoppable {
             friendly(s) {
                 modelList(s)
@@ -357,17 +365,24 @@ object Gateway {
         same: Boolean,
     ): Flow<Event> = flow {
         val (s, model) = to
+        val provider = Providers.idOf(s.baseUrl) != null
         fun chat(thinker: String?) = JSONArray().apply {
             put(JSONObject().put("role", "system").put("content", system))
-            messages.forEach { put(it.toJson(thinker)) }
+            messages.forEach { put(it.toJson(thinker, state = provider)) }
         }
         val body = JSONObject()
             .put("model", model)
             .put("stream", true)
             .put("messages", chat(model.takeIf { s.baseUrl !in noReasoning }))
         val listed = Models.list.firstOrNull { it.id == model && it.server == s.baseUrl } ?: Model(model, server = s.baseUrl)
-        thinkingFields(body, if (same) Thinking.same(listed, effort ?: Prefs.thinking(listed)) else if (effort != null) Thinking.request(listed, effort) else if (quick) Thinking.quick(listed) else Thinking.request(listed, Prefs.thinking(listed)), s.baseUrl)
-        if (tools != null) body.put("tools", tools)
+        val thinks = if (same) Thinking.same(listed, effort ?: Prefs.thinking(listed)) else if (effort != null) Thinking.request(listed, effort) else if (quick) Thinking.quick(listed) else Thinking.request(listed, Prefs.thinking(listed))
+        if (tools != null && listed.tools) body.put("tools", tools)
+        if (provider) {
+            thinks.effort?.let { body.put("reasoning_effort", it) }
+            emitAll(provided(s, body))
+            return@flow
+        }
+        thinkingFields(body, thinks, s.baseUrl)
         // llama-server says how far it has read the prompt (others ignore it, or refuse it once: see below)
         if (s.baseUrl !in noProgress) body.put("return_progress", true)
         stoppable {
@@ -411,28 +426,20 @@ object Gateway {
                 if (!r.isSuccessful) throw failure(r)
                 if (attempt?.again == true) emit(Event.Back)
                 val source = r.body!!.source()
+                var ended = false
                 while (true) {
                     // (llamatop always ends with [DONE]: without it, it was cut)
-                    val line = source.readUtf8Line() ?: if (attempt != null) throw java.io.EOFException("cut") else break
+                    val line = source.readUtf8Line() ?: if (attempt != null) throw java.io.EOFException("cut") else {
+                        if (!ended) emit(Event.Finish(Steps.UNFINISHED))
+                        break
+                    }
                     if (!line.startsWith("data:")) continue
                     val data = line.removePrefix("data:").trim()
                     if (data == "[DONE]") break
                     val j = JSONObject(data)
                     j.optJSONObject("error")?.let { throw GatewayError(it.optString("message", data)) }
-                    val delta = j.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
-                    if (delta != null) {
-                        val reasoning = delta.optStringOrNull("reasoning_content")
-                        val content = delta.optStringOrNull("content")
-                        if (reasoning != null || content != null) emit(Event.Text(reasoning, content))
-                        delta.optStringOrNull("status")?.let { emit(Event.Status(it)) }
-                        delta.optJSONArray("tool_calls")?.let { calls ->
-                            for (k in 0 until calls.length()) {
-                                val t = calls.getJSONObject(k)
-                                val f = t.optJSONObject("function")
-                                emit(Event.ToolDelta(t.optInt("index", k), t.optStringOrNull("id"), f?.optStringOrNull("name"), f?.optStringOrNull("arguments")))
-                            }
-                        }
-                    }
+                    said(j)
+                    if (finish(j) != null) ended = true
                     // counted without what came from the cache, as llama-server's own page does
                     j.optJSONObject("prompt_progress")?.let {
                         val cache = it.optInt("cache")
@@ -453,6 +460,41 @@ object Gateway {
             }
         }
     }.flowOn(Dispatchers.IO)
+
+    private fun finish(j: JSONObject): String? = j.optJSONArray("choices")?.optJSONObject(0)?.optStringOrNull("finish_reason")
+
+    /** What a chunk of an answer says: text, thinking, pieces of tool calls. */
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<Event>.said(j: JSONObject) {
+        finish(j)?.let { emit(Event.Finish(it)) }
+        val delta = j.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: return
+        val reasoning = delta.optStringOrNull("reasoning_content")
+        val content = delta.optStringOrNull("content")
+        if (reasoning != null || content != null) emit(Event.Text(reasoning, content))
+        delta.optStringOrNull("status")?.let { emit(Event.Status(it)) }
+        delta.optJSONArray("tool_calls")?.let { calls ->
+            for (k in 0 until calls.length()) {
+                val t = calls.getJSONObject(k)
+                val f = t.optJSONObject("function")
+                emit(Event.ToolDelta(t.optInt("index", k), t.optStringOrNull("id"), f?.optStringOrNull("name"), f?.optStringOrNull("arguments")))
+            }
+        }
+        delta.optStringOrNull("provider_state")?.let { emit(Event.State(it)) }
+    }
+
+    /** A provider's answer ([Providers.chat]). It counts tokens but not time: the speed is measured here, from the first word. */
+    private fun provided(s: Server, body: JSONObject): Flow<Event> = flow {
+        var first = 0L
+        Providers.chat(s, body).collect { j ->
+            said(j)
+            if (first == 0L && j.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")?.let { d -> d.has("reasoning_content") || d.has("tool_calls") || d.optString("content").isNotEmpty() } == true) first = System.nanoTime()
+            j.optJSONObject("usage")?.let { u ->
+                val cached = u.optJSONObject("prompt_tokens_details")?.optInt("cached_tokens") ?: 0
+                val written = u.optInt("completion_tokens")
+                val seconds = if (first == 0L) 0.0 else (System.nanoTime() - first) / 1e9
+                emit(Event.Stats(if (seconds > 0.2) written / seconds else 0.0, cached, maxOf(0, u.optInt("prompt_tokens") - cached), written))
+            }
+        }
+    }
 
     /**
      * Puts how the model thinks in a request: enable_thinking (and the effort) in the chat template's arguments,
@@ -558,6 +600,7 @@ object Gateway {
         // the server listing a speech model, else the chat model's
         val s = Models.transcriber?.let { m -> Prefs.current.servers.firstOrNull { it.baseUrl == m.server } } ?: serverOf()
             ?: throw GatewayError("No server yet: add one in Settings")
+        if (Providers.idOf(s.baseUrl) != null) throw GatewayError("${s.name} doesn't do speech to text here: in Settings → Voice, choose the phone's own, or add a server that does (llamatop)")
         val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("file", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
         if (!language.isNullOrBlank()) form.addFormDataPart("language", language)
@@ -696,19 +739,25 @@ object Models {
             errors = emptyMap()
             return
         }
-        // asked while listing (a server added meanwhile): listed again once this one is done
+        // Asked while listing: all are listed again once this one is done. A server added or changed meanwhile doesn't
+        // wait for that, as another that's off can take long to say so.
         if (loading) {
             again = true
+            servers.map(::asked).filter { it !in asking }.forEach { s ->
+                asking = asking + s
+                scope.launch { show(s, runCatching { Gateway.models(s) }) }
+            }
             return
         }
         loading = true
+        asking = servers.map(::asked).toSet()
         scope.launch {
             try {
-                val results = servers.map { s -> async { s to runCatching { Gateway.models(s) } } }.awaitAll()
+                servers.map { s -> async { show(s, runCatching { Gateway.models(s) }) } }.awaitAll()
                 // a server removed meanwhile is left out
                 val kept = Prefs.current.servers.map { it.baseUrl }.toSet()
-                list = results.filter { it.first.baseUrl in kept }.flatMap { it.second.getOrNull().orEmpty() }
-                errors = results.filter { it.first.baseUrl in kept }.mapNotNull { (s, r) -> r.exceptionOrNull()?.let { s.baseUrl to (it.message ?: it.toString()) } }.toMap()
+                list = list.filter { it.server in kept }
+                errors = errors.filterKeys { it in kept }
                 loaded = true
                 // who each server is, kept for when it isn't listed yet (Local); an empty list says nothing
                 val owners = list.groupBy { it.server }.mapValues { (_, m) -> m.map { it.owner }.distinct().singleOrNull().orEmpty() }
@@ -733,7 +782,22 @@ object Models {
         }
     }
 
+    /** One server's models as soon as it answers: a slow one, or one that's off, doesn't keep the others' waiting. */
+    private fun show(s: Server, r: Result<List<Model>>) {
+        val now = Prefs.current.servers
+        if (now.none { asked(it) == asked(s) }) return // removed meanwhile, or its key changed: the new one's answer counts
+        val order = now.map { it.baseUrl }
+        list = (list.filter { it.server != s.baseUrl } + r.getOrNull().orEmpty()).sortedBy { order.indexOf(it.server) }
+        errors = r.exceptionOrNull()?.let { errors + (s.baseUrl to (it.message ?: it.toString())) } ?: (errors - s.baseUrl)
+    }
+
     private var again = false
+
+    /** The servers asked in this listing, each as it was then ([asked]). */
+    private var asking = emptySet<Server>()
+
+    /** [s] without what the listing itself fills in. */
+    private fun asked(s: Server) = s.copy(owner = "")
 
     /** [load], waited for. */
     suspend fun fresh() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {

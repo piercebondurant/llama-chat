@@ -43,6 +43,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -250,7 +251,7 @@ fun MessageView(msg: Msg, busy: Boolean, markdown: Boolean = true, onRetry: (() 
                 }
                 msg.stats?.let {
                     Text(
-                        String.format(Locale.ROOT, "%.0f t/s · %d cached", it.perSecond, it.cached),
+                        (if (it.perSecond > 0) String.format(Locale.ROOT, "%.0f t/s · ", it.perSecond) else "") + "${it.cached} cached",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.outline.copy(alpha = 0.8f),
                         modifier = Modifier.padding(start = 6.dp),
@@ -1133,6 +1134,17 @@ fun ModelMenu(
                 onClick = { pick(null); close() },
             )
         }
+        // only what's free, offered where that leaves some out
+        val some = remember(models) { models.any { it.free }.let { any -> if (any) Picker.free(models, Local::of) else models } }
+        val freeOnly = Prefs.state.collectAsState().value.freeOnly && some.size < models.size
+        if (some.size < models.size) {
+            FilterChip(
+                freeOnly, { Prefs.update { it.copy(freeOnly = !freeOnly) } }, label = { Text("Free only") },
+                leadingIcon = if (freeOnly) ({ Ic(R.drawable.ic_check, null, Modifier.size(18.dp)) }) else null,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
+        val shown = if (freeOnly) some else models
         // the folder open, by its section and title (the picked model's opens with the list)
         var folder by remember(open) {
             mutableStateOf(picked?.let { m -> Picker.sections(models).firstNotNullOfOrNull { sec -> sec.folders.firstOrNull { f -> f.rows.any { it.model == m } }?.let { sec.key to it.title } } })
@@ -1154,7 +1166,7 @@ fun ModelMenu(
                 },
             )
         }
-        Picker.sections(models).forEachIndexed { i, sec ->
+        Picker.sections(shown).forEachIndexed { i, sec ->
             if (i > 0) HorizontalDivider()
             // the section's tag; a server with both kinds (Ollama's hosted models) has it on each row
             val kinds = (sec.rows + sec.folders.flatMap { it.rows }).associate { it.model to Local.of(it.model) }
@@ -1164,7 +1176,9 @@ fun ModelMenu(
                 val note = listOfNotNull(sec.note.ifBlank { null }, one?.let(::kind)).joinToString(" · ")
                 if (note.isNotEmpty()) Text("  $note", style = MaterialTheme.typography.labelSmall, color = colors.outline)
             }
-            val tag = { row: Picker.Row -> if (one == null) kinds[row.model]?.let(::kind) else null }
+            // free ones are marked beside others that aren't
+            val mixed = kinds.keys.any { it.free } && kinds.keys.any { !it.free }
+            val tag = { row: Picker.Row -> listOfNotNull("free".takeIf { mixed && row.model.free }, if (one == null) kinds[row.model]?.let(::kind) else null).joinToString(" · ").ifEmpty { null } }
             sec.rows.forEach { ModelRow(it, indent = false, tag(it)) }
             sec.folders.forEach { f ->
                 val opened = folder == sec.key to f.title

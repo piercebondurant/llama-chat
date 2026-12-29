@@ -83,4 +83,14 @@ class NamedTest {
         val list = Gateway.modelsFrom(JSONObject("""{"data":[{"id":"a","meta":{"heartbeat":5}},{"id":"b","meta":{}},{"id":"c"}]}"""), Server("pc", pc))
         assertEquals(listOf(5.0, 0.0, 0.0), list.map { it.heartbeat })
     }
+
+    @Test
+    fun aModelToldToBeLocalIsTheLocalOne() {
+        // the cloud has one of the same name, and is the picked server
+        val two = listOf(Model("Qwen4", ready = true, server = "provider:x", owner = "provider"), home("Qwen4"))
+        val local = { m: Model -> m.owner == "llamatop" }
+        assertEquals(pc, Named.match("qwen4", two, isLocal = local, at = "provider:x").server)
+        assertEquals(listOf(pc), Named.once(two, local, "provider:x").map { it.server })
+        assertEquals("provider:x", Named.match("qwen4", two.take(1), isLocal = local, at = pc).server)
+    }
 }

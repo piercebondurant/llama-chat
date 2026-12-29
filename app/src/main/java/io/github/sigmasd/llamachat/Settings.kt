@@ -30,6 +30,8 @@ data class Server(
     val local: Boolean? = null,
     /** Who it said it is when last listed (`owned_by`: "llamatop"…), so [Local] knows before it's listed again. */
     val owner: String = "",
+    /** For an AI provider ([Providers]): what it asked for, by name (its key…). Secret. */
+    val settings: Map<String, String> = emptyMap(),
 )
 
 /** A server's name from its address: the host's first label ("my-pc.tailnet.ts.net" → "my-pc"), an IP whole. */
@@ -93,6 +95,8 @@ data class Settings(
     val pageModel: ModelRef? = null,
     /** What answers when only a local model may; null: worked out ([Local.pick]). */
     val onlyLocal: ModelRef? = null,
+    /** The model list shows only what costs nothing ([Picker.free]). */
+    val freeOnly: Boolean = false,
 ) {
     /** Whether the tool [name] is on: all are until turned off, but for [Tools.OPT_IN]. */
     fun has(name: String) = if (name in Tools.OPT_IN) name in toolsOn else name !in toolsOff
@@ -124,6 +128,7 @@ class App : Application() {
         Backup.relist(this)
         History.init(this)
         Tools.init(this)
+        Providers.init(this)
         Browser.init(this)
         Schedules.init(this)
         Answering.init(this)
@@ -153,7 +158,8 @@ fun settingsFrom(j: JSONObject): Settings {
         ?: listOf(j).filter { it.optString("baseUrl").isNotBlank() }
     val servers = listed.mapNotNull { o ->
         val url = o.optString("baseUrl").trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        Server(o.optString("name").trim().ifBlank { serverName(url) }, url, o.optString("apiKey"), o.opt("local") as? Boolean, o.optString("owner"))
+        Server(o.optString("name").trim().ifBlank { serverName(url) }, url, o.optString("apiKey"), o.opt("local") as? Boolean, o.optString("owner"),
+            o.optJSONObject("settings")?.let { m -> m.keys().asSequence().associateWith { k -> m.optString(k) } }.orEmpty())
     }.distinctBy { it.baseUrl }
     val model = j.optString("model", d.model)
     return Settings(
@@ -181,6 +187,7 @@ fun settingsFrom(j: JSONObject): Settings {
         localServer = j.optString("localServer"),
         pageModel = ref(j, "pageModel"),
         onlyLocal = ref(j, "onlyLocal"),
+        freeOnly = j.optBoolean("freeOnly"),
     )
 }
 
@@ -193,7 +200,8 @@ private fun names(j: JSONObject, key: String): Set<String> =
     j.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet() }.orEmpty()
 
 fun Settings.toJson(): JSONObject = JSONObject()
-    .put("servers", org.json.JSONArray(servers.map { JSONObject().put("name", it.name).put("baseUrl", it.baseUrl).put("apiKey", it.apiKey).put("local", it.local).put("owner", it.owner) }))
+    .put("servers", org.json.JSONArray(servers.map { JSONObject().put("name", it.name).put("baseUrl", it.baseUrl).put("apiKey", it.apiKey).put("local", it.local).put("owner", it.owner)
+        .apply { if (it.settings.isNotEmpty()) put("settings", JSONObject(it.settings)) } }))
     .put("model", model)
     .put("server", server)
     .put("translateTo", translateTo)
@@ -216,6 +224,7 @@ fun Settings.toJson(): JSONObject = JSONObject()
     .put("localServer", localServer)
     .put("pageModel", pageModel?.toJson())
     .put("onlyLocal", onlyLocal?.toJson())
+    .put("freeOnly", freeOnly)
 
 /** The settings, kept as one JSON blob encrypted with a key that never leaves the Android Keystore. */
 object Prefs {
@@ -256,7 +265,7 @@ object Prefs {
                 here.copy(servers = here.servers + there.servers.filter { t -> here.servers.none { it.baseUrl == t.baseUrl } })
             } else {
                 there.copy(
-                    servers = there.servers.map { t -> here.servers.firstOrNull { it.baseUrl == t.baseUrl }?.let { t.copy(apiKey = it.apiKey) } ?: t },
+                    servers = there.servers.map { t -> here.servers.firstOrNull { it.baseUrl == t.baseUrl }?.let { t.copy(apiKey = it.apiKey, settings = it.settings) } ?: t },
                     mailPassword = if (there.mailAddress == here.mailAddress) here.mailPassword else "",
                 )
             }

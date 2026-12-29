@@ -151,6 +151,26 @@ var yes=',user-scalable=yes,maximum-scale=10';m.content='width='+(innerWidth+1)+
                 this@Browser.title = view.title.orEmpty()
             }
 
+            // Android took the pages' process back: unhandled, it closes the whole app. The next page gets a new view.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+                if (web !== view) return true
+                web = null
+                wrapper = null
+                leaving = null
+                forget = false
+                shown = false
+                Files.Bridge.limits = null
+                Files.Bridge.onPage = false
+                elements.clear()
+                errors.clear()
+                this@Browser.url = ""
+                this@Browser.title = ""
+                loads++ // (what waits for a page stops waiting)
+                return true
+            }
+
             // Links that leave the web (intent:, mailto:, market:) stay unopened.
             // A page from someone else opens only its own: an address can carry out what it read.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -544,9 +564,10 @@ return true})()"""
         return Page(url, title, j.optString("text"), j.optBoolean("check"), found, did)
     }
 
-    private suspend fun js(v: WebView, script: String): String = suspendCancellableCoroutine { cont ->
-        v.evaluateJavascript(script) { cont.resume(it ?: "null") }
-    }
+    /** (A page that froze, or that Android closed, never answers.) */
+    private suspend fun js(v: WebView, script: String): String = withTimeoutOrNull(30_000) {
+        suspendCancellableCoroutine { cont -> v.evaluateJavascript(script) { if (cont.isActive) cont.resume(it ?: "null") } }
+    } ?: throw IllegalStateException("the page stopped answering")
 
     /** evaluateJavascript gives results as JSON: a string comes back quoted. */
     private fun String.unquote(): String = if (startsWith("\"")) JSONArray("[$this]").getString(0) else this

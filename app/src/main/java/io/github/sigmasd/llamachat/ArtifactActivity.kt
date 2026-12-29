@@ -360,6 +360,16 @@ class ArtifactActivity : ComponentActivity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 Artifacts.answer(loaded, request.url)
 
+            // Android took the pages' process back: unhandled, it closes the whole app.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                if (web === view) web = null
+                frame.removeAllViews()
+                view.destroy()
+                Toast.makeText(this@ArtifactActivity, "Android closed this page (too little memory?). Open it again.", Toast.LENGTH_LONG).show()
+                finish()
+                return true
+            }
+
             // Its own pages open here; links to the web open in the phone's browser.
             override fun onPageFinished(view: WebView, url: String) {
                 if (fresh) view.clearHistory() // back doesn't go to the version before

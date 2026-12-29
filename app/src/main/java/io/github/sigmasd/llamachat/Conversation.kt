@@ -157,7 +157,11 @@ class Msg(
     var reasoning by mutableStateOf("")
     /** A step's thinking is no longer sent back to the model: the context needed the room. */
     var forgot = false
+    /** For a provider ([Providers]): what it wants back with this answer besides its text (its signed thinking), as it gave it. */
+    var providerState: String? = null
     var error by mutableStateOf<String?>(null)
+    /** Why the model stopped writing it ([Event.Finish]): not kept. */
+    var ended: String? = null
     var stats by mutableStateOf<Event.Stats?>(null)
     /** An answer's model and its server's name, and whether that ran on the user's own computer ([Local]); null: kept before this was. */
     var model: String? = null
@@ -171,13 +175,14 @@ class Msg(
 
     /**
      * As the server takes it. A step [thinker] took goes with what it thought before it (null: without), in later
-     * answers too: taken out then, the server would read again all that follows it.
+     * answers too: taken out then, the server would read again all that follows it. [state]: with [providerState].
      */
-    fun toJson(thinker: String? = null): JSONObject {
+    fun toJson(thinker: String? = null, state: Boolean = false): JSONObject {
         val j = JSONObject().put("role", role.name.lowercase())
         if (role == Role.Tool) return j.put("tool_call_id", toolCallId).put("content", content)
         if (toolCalls.isNotEmpty()) {
             if (reasoning.isNotEmpty() && !forgot && thinker != null && model == thinker) j.put("reasoning_content", reasoning)
+            if (state && !forgot && thinker != null && model == thinker) providerState?.let { j.put("provider_state", it) }
             j.put("tool_calls", JSONArray().apply {
                 toolCalls.forEach {
                     put(JSONObject().put("id", it.id).put("type", "function").put("function", JSONObject().put("name", it.name).put("arguments", Tools.sent(it))))
@@ -427,6 +432,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
         val at = Compact.cut(messages, keptRoom()) ?: return false
         val old = messages.subList(Compact.start(messages), at).toList()
         val local = Local.of(to)
+        staysHome(to)
         val size = contextSize()
         val whole = !full && messages.last().role == Role.Assistant && (size == null || tokens + 3000 < size)
         compactingAs = Msg(Role.Assistant).also { it.at = System.currentTimeMillis() }
@@ -660,12 +666,18 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
         }
     }
 
+    /** What only local models may have goes to no other, whichever was picked for it. */
+    private fun staysHome(to: Pair<Server, String>) {
+        if (localOnly && !Local.of(to)) throw GatewayError("This is only for models on your own computers, and ${Local.name(to)} is in the cloud")
+    }
+
     /** Streams one answer of the model into [r]: its text, thinking and tool calls. */
     private suspend fun stream(r: Msg, round: Int, history: List<Msg>, tools: Boolean) = coroutineScope {
         var watch = launch { watchStart(r, round) }
         try {
             val to = target ?: (if (localOnly) Local.pick() else Gateway.target(settings())).also(::answeredBy)
             val local = Local.of(to)
+            staysHome(to)
             r.model = to.second
             r.where = to.first.name
             r.local = local
@@ -679,6 +691,8 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     // The answer is asked for again, from its start.
                     r.content = ""
                     r.reasoning = ""
+                    r.providerState = null
+                    r.ended = null
                     r.toolCalls.clear()
                     r.stats = null
                     r.status = "Connection lost. Trying again…"
@@ -766,6 +780,8 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                 e.arguments?.let { call.arguments += it }
             }
             is Event.Stats -> r.stats = e
+            is Event.State -> r.providerState = e.text
+            is Event.Finish -> r.ended = e.reason
             is Event.Status -> r.status = e.text.takeIf { it.isNotBlank() }?.let { Tools.activity(it) + "…" }
             is Event.Progress, Event.Lost, Event.Back -> {}
         }
@@ -879,18 +895,18 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
 
     /**
      * Mends what a stopped answer left (also in chats saved before this was done): calls whose arguments
-     * were cut off are dropped, as the server can't read them, and calls that never ran get a result saying
-     * so, as servers want one for each call.
+     * were cut off are dropped (one with a result stays with it: [Tools.sent]), and calls that never ran get
+     * a result saying so, as servers want one for each call.
      */
-    private fun mend() {
+    internal fun mend() {
         var i = 0
         while (i < messages.size) {
             val m = messages[i++]
             if (m.role != Role.Assistant || m.toolCalls.isEmpty()) continue
-            m.toolCalls.removeAll { it.arguments.isNotBlank() && runCatching { JSONObject(it.arguments) }.isFailure }
             var end = i
             while (end < messages.size && messages[end].role == Role.Tool) end++
             val answered = messages.subList(i, end).mapNotNull { it.toolCallId }.toSet()
+            m.toolCalls.removeAll { it.broken && it.id !in answered }
             m.toolCalls.filter { it.id !in answered }.forEach {
                 if (it.state != ToolCall.State.Done && it.state != ToolCall.State.Failed) it.state = ToolCall.State.Declined
                 if (it.result.isBlank()) it.result = "Not done: the user stopped the answer before it ran."
@@ -928,6 +944,8 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                 // Set when the context filled up: older results were cut, and the next round answers without tools.
                 var cut = false
                 var round = 0
+                // Answers in a row whose calls were cut.
+                var cuts = 0
                 // Steps since the user last said something or let it go on.
                 var steps = 0
                 val alone = unattended || task == Task.Agent
@@ -997,6 +1015,18 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                         }
                         break
                     }
+                    if (Steps.cut(r.ended)) {
+                        val again = r.ended == "length" && ++cuts < Steps.CUTS
+                        r.toolCalls.forEach {
+                            it.state = ToolCall.State.Failed
+                            it.result = if (again) Steps.CUT else "Not run: the answer was cut."
+                            messages += Msg(Role.Tool, it.result, toolCallId = it.id)
+                        }
+                        if (!again) throw GatewayError(Steps.stopped(r.ended))
+                        save()
+                        continue
+                    }
+                    cuts = 0
                     r.toolCalls.forEach { it.state = ToolCall.State.Waiting } // they run one after another
                     for (call in r.toolCalls) {
                         call.result = Tools.run(call, unattended, mail = readMail, notes = readNotes, history = sent(), local = localTools(r.local == true), onPc = r.local == true, on = target, termux = termux, chat = this@Conversation)

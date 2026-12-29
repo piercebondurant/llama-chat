@@ -77,6 +77,9 @@ class ToolCall(id: String, name: String, arguments: String = "") {
         (if (state == State.Streaming) closeJson(arguments) else null) ?: JSONObject()
     }
 
+    /** What it was given can't be read (it was cut, or badly written). */
+    val broken get() = arguments.isNotBlank() && runCatching { JSONObject(arguments) }.isFailure
+
     /** The user said yes: run it with this (an activity, to open other apps from). */
     fun confirm(context: Context) {
         decision.complete(context)
@@ -626,9 +629,10 @@ object Tools {
     /**
      * A call's arguments as sent back to the model. A written file's content stays, so the model changes the
      * file from what it sees instead of reading it again; once [ToolCall.cut] (a newer version was written,
-     * or the context fills up), it's left out.
+     * or the context fills up), it's left out. Arguments that can't be read go as none: servers refuse them.
      */
     fun sent(call: ToolCall): String {
+        if (call.broken) return "{}"
         if (call.name != "write_file" || !call.cut || call.arguments.length < 1500) return call.arguments
         return runCatching {
             val a = JSONObject(call.arguments)
@@ -726,7 +730,7 @@ object Tools {
             "open_app" -> "Open ${a.optString("name")}"
             "get_location" -> if (call.state == ToolCall.State.Confirm) "Share your approximate location" else "Location"
             "flashlight" -> "Flashlight " + if (a.optBoolean("on")) "on" else "off"
-            "schedule_task" -> schedule(a)?.let { (if (Schedules.list.any { s -> s.id == it.id }) "Change to " else "") + "${it.whenText}: “${it.prompt}”" + (by(call) ?: it.modelText)?.let { m -> " · $m" }.orEmpty() + if (it.local) " · local models only" else "" } ?: "Schedule “${a.optString("prompt")}”"
+            "schedule_task" -> schedule(a)?.let { (if (Schedules.list.any { s -> s.id == it.id }) "Change to " else "") + "${it.whenText}: “${it.prompt}”" + (by(call) ?: it.modelText)?.let { m -> " · $m" }.orEmpty() + if (it.local) " · local models only" else if (Schedules.list.any { s -> s.id == it.id && s.local }) " · no longer for local models only" else "" } ?: "Schedule “${a.optString("prompt")}”"
             "remind" -> reminders(a).let { list ->
                 val ringing = list.count { it.alarm }
                 when {
@@ -863,7 +867,7 @@ object Tools {
         // (and what it asks the model after that goes to a local one: Files.Bridge.ask).
         val local = ask != null || Local.only()
         refusal(name, local)?.let { return not(ToolCall.State.Declined, it) }
-        if (runCatching { JSONObject(arguments.ifBlank { "{}" }) }.isFailure) return not(ToolCall.State.Failed, "The arguments aren't a JSON object.")
+        if (call.broken) return not(ToolCall.State.Failed, "The arguments aren't a JSON object.")
         if (ask == null && (asks || name in browsing)) {
             return not(ToolCall.State.Declined, "Not done while the page is checked in the chat: it runs when the user opens the artifact.")
         }
@@ -901,6 +905,11 @@ object Tools {
             call.state = ToolCall.State.Declined
             return it
         }
+        // (else it would run with none of them)
+        if (call.broken) {
+            call.state = ToolCall.State.Failed
+            return "Not run: its arguments aren't a JSON object (cut short, or badly escaped). Make the call again."
+        }
         if (call.name == "termux" && termux == null) {
             call.state = ToolCall.State.Declined
             return "Not done: only the user's chats and their agents run commands in Termux. Say in your answer which ones you'd need."
@@ -923,7 +932,9 @@ object Tools {
         }
         if (call.name in setOf("agent", "new_chat", "schedule_task")) {
             try {
-                call.chosen = Named.of(call.args) {
+                // (a task for local models only stays so, unless it's said otherwise)
+                val only = if (call.name == "schedule_task") onlyLocal(call.args) else call.args.optBoolean("local")
+                call.chosen = Named.find(call.args.optString("model"), call.args.optString("effort"), only) {
                     if (call.name == "schedule_task") Schedules.list.firstOrNull { it.id == call.args.optString("id") }?.model?.let { Local.of(it, Prefs.current) } ?: throw IllegalStateException("effort goes with a model: name the one that runs it")
                     else if (call.args.optBoolean("local")) Local.pick(on) else on ?: Gateway.target()
                 }
@@ -1455,6 +1466,9 @@ object Tools {
 
     private fun taskList() = Schedules.list.filter { !it.isPage }.joinToString("\n") { "- id ${it.id}: ${it.whenText}" + (if (it.enabled) "" else " (paused)") + (if (it.local) " (local models only)" else "") + it.modelText?.let { m -> " (run by $m)" }.orEmpty() + ": ${it.prompt}" }.ifEmpty { "There are no scheduled tasks." }
 
+    /** Whether a schedule_task call makes or leaves a task that only local models run. */
+    internal fun onlyLocal(a: JSONObject): Boolean = if (a.has("local")) a.optBoolean("local") else Schedules.list.firstOrNull { it.id == a.optString("id") }?.local ?: false
+
     private fun schedule(a: JSONObject): Schedule? {
         val (h, m) = a.optString("time").split(':').mapNotNull { it.trim().toIntOrNull() }.takeIf { it.size >= 2 }?.let { it[0] to it[1] } ?: return null
         if (h !in 0..23 || m !in 0..59) return null
@@ -1462,7 +1476,7 @@ object Tools {
         val days = if (d == null) emptySet() else (0 until d.length()).mapNotNull { DAY_NAMES.indexOf(d.getString(it).take(3).lowercase()).takeIf { i -> i >= 0 }?.plus(1) }.toSet()
         val month = a.optInt("day_of_month").takeIf { it in 1..31 }?.coerceAtMost(28) ?: 0
         val old = Schedules.list.firstOrNull { it.id == a.optString("id") }
-        val local = if (a.has("local")) a.optBoolean("local") else old?.local ?: false
+        val local = onlyLocal(a)
         // Its own model stays, unless it's asked back to the one in use, or it's in the cloud and only local ones may run it now.
         val model = old?.model?.takeUnless { r -> a.optString("model").equals("default", true) || local && Local.of(r, Prefs.current)?.let(Local::of) != true }
         return Schedule(old?.id ?: java.util.UUID.randomUUID().toString(), a.optString("prompt").trim(), h, m, if (month > 0) emptySet() else days, old?.enabled ?: true, monthDay = month, local = local, model = model, effort = old?.effort.takeIf { model != null })

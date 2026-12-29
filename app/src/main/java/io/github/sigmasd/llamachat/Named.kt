@@ -19,10 +19,7 @@ data class Chosen(val to: Pair<Server, String>, val model: Model, val effort: St
  * rather than guessed.
  */
 object Named {
-    /** What [args] ask for (`model`, `effort`, `local`), or null when they name neither a model nor an effort. [base]: whose effort it is when no model is named. */
-    suspend fun of(args: JSONObject, base: suspend () -> Pair<Server, String>): Chosen? =
-        find(args.optString("model"), args.optString("effort"), args.optBoolean("local"), base)
-
+    /** The model and effort these names stand for, or null when both are empty. [only]: a local one. [base]: whose effort it is when no model is named. */
     suspend fun find(name: String, effort: String, only: Boolean, base: suspend () -> Pair<Server, String>): Chosen? {
         val said = name.trim().takeUnless { it.equals("default", true) }.orEmpty()
         if (said.isEmpty() && effort.isBlank()) return null
@@ -32,6 +29,7 @@ object Named {
             if (fresh) Models.fresh() else if (Models.list.isEmpty()) continue
             try {
                 val m = if (said.isNotEmpty()) match(said, Models.chat, only) else base().let { to -> Local.listed(to) ?: throw IllegalStateException("${Local.name(to)} isn't listed now, so its efforts aren't known") }
+                if (only && !Local.of(m)) throw IllegalStateException("${m.id} runs in the cloud, and this is only for models on the user's own computer")
                 val s = Prefs.current.servers.firstOrNull { it.baseUrl == m.server } ?: throw IllegalStateException("its server was removed from the settings")
                 return Chosen(s to m.id, m, effort.takeIf { it.isNotBlank() }?.let { Thinking.said(m, it) })
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -56,13 +54,21 @@ object Named {
         return words.all { w -> Regex((if (w[0].isDigit()) "(?<!\\d)" else "") + Regex.escape(w) + if (w.all { it.isDigit() || it == '.' }) "(?![\\d\\p{L}])" else if (w.last().isDigit()) "(?!\\d)" else "").containsMatchIn(hay) }
     }
 
+    /**
+     * Each of [models] once, where several servers have it: on the user's own computer when it's there (a page or the
+     * model was told it's local, and must not get the cloud's), then the picked server's, else one that is running.
+     */
+    internal fun once(models: List<Model>, isLocal: (Model) -> Boolean = Local::of, at: String = Prefs.current.server): List<Model> =
+        models.groupBy { it.id }.map { (_, all) ->
+            val same = all.filter(isLocal).ifEmpty { all }
+            same.firstOrNull { it.server == at } ?: same.firstOrNull { it.ready } ?: same.first()
+        }
+
     /** The one of [models] that [said] names; [only]: among the local ones. */
     fun match(said: String, models: List<Model>, only: Boolean = false, isLocal: (Model) -> Boolean = Local::of, at: String = Prefs.current.server): Model {
         val all = models.filterNot { Picker.hidden(it, models) }
         if (all.isEmpty()) throw IllegalStateException("no server lists its models now: is the computer on?")
         val open = if (only) all.filter(isLocal) else all
-        // the same model on several servers: the picked one's, else one that is running
-        fun List<Model>.once() = groupBy { it.id }.map { (_, same) -> same.firstOrNull { it.server == at } ?: same.firstOrNull { it.ready } ?: same.first() }
         val q = squash(said)
         val words = words(said)
         val steps = listOf<(Model) -> Boolean>(
@@ -71,7 +77,7 @@ object Named {
             { m -> words.isNotEmpty() && has(Picker.called(m, models), words) },
         )
         fun best(from: List<Model>): List<Model> {
-            val found = steps.firstNotNullOfOrNull { f -> from.filter(f).once().ifEmpty { null } } ?: return emptyList()
+            val found = steps.firstNotNullOfOrNull { f -> once(from.filter(f), isLocal, at).ifEmpty { null } } ?: return emptyList()
             // An agent's own before the same through another provider, and its aliases before the versions behind them.
             val least = found.minOf { Picker.depth(it) }
             val near = found.filter { Picker.depth(it) == least }
@@ -102,7 +108,7 @@ object Named {
         val found = models.filter { m -> has(Picker.called(m, models) + m.where, words) }
         fun line(m: Model) = "- ${m.id}" + Picker.label(m, models).let { (n, from) -> if (squash(n) == squash(m.id)) "" else " ($n, $from)" } +
             (if (models.any { it.server == m.server && !it.ready }) (if (m.ready) ", running" else ", starts when asked") else "") +
-            efforts(m).let { if (it.isEmpty()) "" else "; efforts: ${it.joinToString(", ")}" } + (if (on != null && on.second == m.id && on.first.baseUrl == m.server) " ← you" else "")
+            efforts(m).let { if (it.isEmpty()) "" else "; efforts: ${it.joinToString(", ")}" } + (if (on != null && on.second == m.id && on.first.baseUrl == m.server) " ← you" else "") + (if (m.free) ", free" else "")
         val (home, cloud) = found.partition(Local::of)
         return listOfNotNull(
             home.takeIf { it.isNotEmpty() }?.let { l -> "On the user's own computer:\n" + l.take(LISTED).joinToString("\n", transform = ::line) },
@@ -119,7 +125,8 @@ object Named {
     fun forPage(only: Boolean): String {
         val models = Models.chat.filterNot { Picker.hidden(it, Models.chat) }
         return JSONArray().apply {
-            models.filter { !only || Local.of(it) }.sortedBy { !Local.of(it) }.distinctBy { it.id }.forEach { m ->
+            // (the very ones [match] finds by these ids)
+            once(models.filter { !only || Local.of(it) }).sortedBy { !Local.of(it) }.forEach { m ->
                 val agent = Picker.isAgent(m)
                 put(JSONObject().put("id", m.id).put("name", if (agent) Picker.label(m, models).let { (n, a) -> "$n ($a)" } else m.id).put("local", Local.of(m)).put("ready", m.ready).put("efforts", JSONArray(efforts(m))))
             }

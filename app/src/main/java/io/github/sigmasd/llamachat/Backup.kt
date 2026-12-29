@@ -275,10 +275,13 @@ object Backup {
         prefs(context).edit().putBoolean("relisted", true).apply()
     }
 
-    /** Settings to keep in a backup or in the clear: the same, with the server keys and the email password empty. */
+    /**
+     * Settings to keep in a backup or in the clear: the same, with the server keys and the email password empty.
+     * What a provider was given stays by name, so that it's known to miss a key ([Providers.unkeyed]).
+     */
     fun withoutSecrets(j: JSONObject): JSONObject {
         val out = JSONObject(j.toString())
-        out.optJSONArray("servers")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.put("apiKey", "") }
+        out.optJSONArray("servers")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.put("apiKey", "")?.optJSONObject("settings")?.let { given -> given.keys().asSequence().toList().forEach { given.put(it, "") } } }
         out.put("mailPassword", "")
         return out
     }
