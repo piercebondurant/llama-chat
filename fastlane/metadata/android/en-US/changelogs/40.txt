@@ -1,0 +1,2 @@
+OpenCode's free models are no longer listed: OpenCode answers them only to its own app, so they gave an error here.
+Its other models stay, with a key. Kilo's free models still need none.

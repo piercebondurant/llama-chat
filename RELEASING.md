@@ -17,7 +17,7 @@ will repeat:
 5. Tag `vX.Y.Z` on that commit, push the tag, and publish a GitHub release with `llama-chat-X.Y.Z.apk`.
    F-Droid's update checker picks up the tag (`UpdateCheckMode: Tags ^v[0-9.]+$`).
 
-`app/src/main/assets/providers/` comes from [ai-providers](https://github.com/sigmaSd/ai-providers), now 0.1.2: after
+`app/src/main/assets/providers/` comes from [ai-providers](https://github.com/sigmaSd/ai-providers), now 0.1.3: after
 `pnpm pack` there, `dist/webview.js`, `dist/webview.LICENSES.txt`, `src/catalog.json`, `src/catalog.LICENSE.txt` and
 `LICENSE` (as `LICENSE.txt`).
 

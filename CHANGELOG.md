@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.27
+
+- OpenCode's free models are no longer listed: OpenCode answers them only to its own app, so they gave an error here.
+  Its other models stay, with a key, and Kilo's free models still need none.
+
 ## 0.4.26
 
 - AI providers without a server of your own: Settings → Add an AI provider lists more than 300 (OpenAI, Anthropic,

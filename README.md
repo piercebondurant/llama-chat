@@ -33,7 +33,7 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
 <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/8-skills.png" width="200" alt="Typing / lists the skills">
 </p>
 
-Get it from [GitHub releases](https://github.com/sigmaSd/llama-chat/releases). It has also been submitted to F-Droid. Website: [sigmasd.github.io/llama-chat](https://sigmasd.github.io/llama-chat/). Apps to install in it: [the gallery](https://sigmasd.github.io/llama-chat-artifacts/).
+Get it from [GitHub releases](https://github.com/sigmaSd/llama-chat/releases). F-Droid has accepted it too: it will be on [its page](https://f-droid.org/packages/io.github.sigmasd.llamachat/) once they have built it. Website: [sigmasd.github.io/llama-chat](https://sigmasd.github.io/llama-chat/). Apps to install in it: [the gallery](https://sigmasd.github.io/llama-chat-artifacts/).
 
 ## Getting started
 
