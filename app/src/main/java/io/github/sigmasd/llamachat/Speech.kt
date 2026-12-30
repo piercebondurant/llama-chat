@@ -1,20 +1,20 @@
 package io.github.sigmasd.llamachat
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -98,13 +98,10 @@ object Speech {
 }
 
 /**
- * Reads the chat's answers aloud: a message's speaker button, or [Settings.speakAnswers] reading every
- * answer. The server's TTS model speaks when the server lists one, else the phone's voice ([Speech]).
- *
- * While an answer is still being written, [Conversation] calls [begin] and then [feed] with each streamed
- * token, so completed sentences are queued as they arrive and [start] reads them out — synthesizing the next
- * sentence while the current one plays, so reading starts while the answer is still being written. The
- * server's TTS model is used when one lists one ([Gateway.synthesize]), else the phone's own voice ([Speech]).
+ * Reads answers aloud as they are written: a message's speaker button, or [Settings.speakAnswers] reading every
+ * answer. [Conversation] calls [begin], then [feed] with each streamed token, and [flush] when a round ends at
+ * a tool call; sentences are queued as they complete and read one by one, the next synthesized while the
+ * current plays. The server's TTS model speaks when it lists one ([Gateway.synthesize]), else [Speech].
  */
 object Speaker {
     fun init(context: Context) {
@@ -176,7 +173,6 @@ object Speaker {
     /** Reads [text] aloud now (a message's speaker button), quieting whatever was being read. */
     fun speak(text: String) {
         if (text.isBlank()) return
-        stop()
         begin()
         feed(text)
         finish(text)
@@ -211,7 +207,6 @@ object Speaker {
         if (worker?.isActive == true) return
         val myGen = gen
         worker = scope.launch {
-            speaking = true
             var synth: Deferred<Pair<String, ByteArray?>>? = null
             while (myGen == gen) {
                 if (synth == null) {
@@ -221,6 +216,7 @@ object Speaker {
                         delay(200)
                         continue
                     }
+                    speaking = true
                     synth = synthesize(next)
                 }
                 val (plain, wav) = synth.await()
