@@ -784,7 +784,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
         when (e) {
             is Event.Text -> {
                 e.reasoning?.let { r.reasoning += it }
-                e.content?.let { r.content += it }
+                e.content?.let { r.content += it; Speaker.feed(r.content) }
             }
             is Event.ToolDelta -> {
                 while (r.toolCalls.size <= e.index) r.toolCalls += ToolCall("call_${round}_${r.toolCalls.size}", "")
@@ -1000,6 +1000,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     val history = sent()
                     val r = Msg(Role.Assistant)
                     reply = r
+                    if (Prefs.current.speakAnswers) Speaker.begin()
                     messages += r
                     r.at = System.currentTimeMillis()
                     try {
@@ -1097,7 +1098,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                 if (!busy) Live.answering.remove(this@Conversation)
                 save()
                 if (job === me && !held && reply?.error == null) nameIt()
-                if (job === me && !held && Prefs.current.speakAnswers && reply?.error == null) reply?.let { Speaker.speak(it.content) }
+                if (job === me && !held) if (reply?.error != null) Speaker.stop() else Speaker.finish(reply?.content ?: "")
                 // It ended without giving the last calls' results (told to answer, it called tools; a new chat goes on).
                 if (job === me && !held && !paused && reply?.error == null && reply?.toolCalls?.isNotEmpty() == true) hush()
                 next?.let(::continueIn)
