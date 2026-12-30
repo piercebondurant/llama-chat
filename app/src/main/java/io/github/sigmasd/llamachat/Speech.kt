@@ -127,7 +127,16 @@ object Speaker {
                 if (!speaking) return@launch
                 val p = android.media.MediaPlayer()
                 player = p
-                p.setDataSource(java.io.ByteArrayInputStream(wav))
+                p.setDataSource(object : android.media.MediaDataSource() {
+                    override fun size(): Long = wav.size.toLong()
+                    override fun readAt(position: Long, buffer: ByteArray?, offset: Int, readLength: Int): Int {
+                        if (buffer == null || position >= wav.size) return -1
+                        val n = minOf(readLength, wav.size - position.toInt())
+                        wav.copyInto(buffer, offset, position.toInt(), position.toInt() + n)
+                        return n
+                    }
+                    override fun close() {}
+                })
                 p.prepare()
                 p.setOnCompletionListener { stop() }
                 p.start()
