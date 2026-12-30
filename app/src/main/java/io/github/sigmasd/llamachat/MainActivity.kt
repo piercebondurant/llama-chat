@@ -1187,6 +1187,15 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
                 )
             }
 
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Speak answers", Modifier.weight(1f))
+                Switch(checked = s.speakAnswers, onCheckedChange = { v -> Prefs.update { it.copy(speakAnswers = v) } })
+            }
+            Text(
+                "Read answers aloud as they are written, with the server's voice when it has one, else the phone's.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+            )
 
             HorizontalDivider()
             Text("Web search", style = MaterialTheme.typography.titleMedium)

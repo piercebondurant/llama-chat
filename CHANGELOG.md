@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Read answers aloud, as they are written: a speaker button on the model's messages, and "Speak answers" under Settings -> Voice. The server's TTS model reads it when the server lists one, else the phone's voice.
+
 ## 0.4.29
 
 - "Allow all" on notifications, for those who turn it on in Settings → Advanced: when a Termux command waits for your

@@ -592,6 +592,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
 
     fun stop() {
         if (busy || paused) hush()
+        Speaker.stop()
         held = false
         paused = false
         job?.cancel()
@@ -783,7 +784,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
         when (e) {
             is Event.Text -> {
                 e.reasoning?.let { r.reasoning += it }
-                e.content?.let { r.content += it }
+                e.content?.let { r.content += it; Speaker.feed(r.content) }
             }
             is Event.ToolDelta -> {
                 while (r.toolCalls.size <= e.index) r.toolCalls += ToolCall("call_${round}_${r.toolCalls.size}", "")
@@ -991,6 +992,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     }
                 }
                 if (full()) compactFull()
+                if (Prefs.current.speakAnswers) Speaker.begin()
                 while (true) {
                     if (!cut) clearOld()
                     // With nobody to ask, the last step has no tools, so a long search still ends in an answer.
@@ -1019,6 +1021,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     steps++
                     // Qwen answers start with a blank line after thinking: drop it.
                     r.content = r.content.trim()
+                    if (Prefs.current.speakAnswers) Speaker.flush(r.content)
                     if (r.toolCalls.isEmpty()) break
                     if (last) {
                         // Told to answer without tools, it called some anyway: they don't run, and the answer ends here.
@@ -1096,6 +1099,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                 if (!busy) Live.answering.remove(this@Conversation)
                 save()
                 if (job === me && !held && reply?.error == null) nameIt()
+                if (job === me && !held) if (reply?.error != null) Speaker.stop() else Speaker.finish(reply?.content ?: "")
                 // It ended without giving the last calls' results (told to answer, it called tools; a new chat goes on).
                 if (job === me && !held && !paused && reply?.error == null && reply?.toolCalls?.isNotEmpty() == true) hush()
                 next?.let(::continueIn)

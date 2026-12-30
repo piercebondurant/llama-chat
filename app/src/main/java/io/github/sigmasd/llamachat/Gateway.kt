@@ -63,7 +63,10 @@ data class Model(
     /** A provider's model that costs nothing. */
     val free: Boolean = false,
 ) {
-    val isChat get() = kind != "transcribe"
+    /** A speech-to-text model is "transcribe"; a text-to-speech one (Kokoro on llama-server, tagged in its id) is not a chat model either.
+     * The id tags must stand alone ("-tts", ".kokoro"), so a chat model merely named after speech stays a chat model. */
+    val isTts get() = kind == "tts" || Regex("(?i)(^|[-_.:/])(tts|kokoro)([-_.:/]|$)").containsMatchIn(id)
+    val isChat get() = kind != "transcribe" && !isTts
 }
 
 sealed interface Event {
@@ -610,6 +613,19 @@ object Gateway {
         }
     }
 
+    /** Text to speech on the server (`/audio/speech`, the OpenAI-compatible endpoint; a Kokoro TTS model attached
+     * to llama-server): text in, a WAV out. */
+    suspend fun synthesize(text: String, voice: String = "af_heart"): ByteArray = withContext(Dispatchers.IO) {
+        val m = Models.tts ?: throw GatewayError("None of your servers lists a speech model")
+        val s = Prefs.current.servers.firstOrNull { it.baseUrl == m.server } ?: serverOf()
+            ?: throw GatewayError("No server yet: add one in Settings")
+        val body = JSONObject().put("model", m.id).put("input", text).put("voice", voice).put("response_format", "wav").toString()
+        friendly(s) { http.newCall(request(s, "/audio/speech").post(body.toRequestBody("application/json".toMediaType())).build()).execute() }.use { r ->
+            if (!r.isSuccessful) throw failure(r)
+            r.body!!.bytes()
+        }
+    }
+
     /**
      * A web search through DuckDuckGo's plain HTML results (no key, nothing to run): the top results'
      * titles, links and snippets, as text for the model.
@@ -684,7 +700,9 @@ object Models {
     /** The models to chat with. */
     val chat get() = list.filter { it.isChat }
     /** A server's speech-to-text model, when one lists one (llamatop tags it). */
-    val transcriber get() = list.firstOrNull { !it.isChat }
+    val transcriber get() = list.firstOrNull { it.kind == "transcribe" }
+    /** A server's text-to-speech model, when one lists one (a Kokoro TTS model attached to llama-server). */
+    val tts get() = list.firstOrNull { it.isTts }
     /** The model picked in [p], as its server lists it (null while it isn't listed). */
     fun picked(p: Settings = Prefs.current): Model? = list.firstOrNull { it.id == p.model && (p.server.isBlank() || it.server == p.server) }
     /** Listed at least once (so a missing speech model means there is none). */

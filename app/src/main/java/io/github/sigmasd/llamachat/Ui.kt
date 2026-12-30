@@ -245,7 +245,10 @@ fun MessageView(msg: Msg, busy: Boolean, markdown: Boolean = true, onRetry: (() 
         }
         if (!busy && msg.toolCalls.isEmpty() && (msg.content.isNotEmpty() || msg.error != null)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (msg.content.isNotEmpty()) CopyButton(msg.content)
+                if (msg.content.isNotEmpty()) {
+                    CopyButton(msg.content)
+                    SpeakButton(msg.content)
+                }
                 if (onRetry != null) {
                     IconButton(onClick = onRetry, Modifier.size(36.dp)) { Ic(R.drawable.ic_refresh, "Again", Modifier.size(18.dp), colors.outline) }
                 }
@@ -549,6 +552,15 @@ fun BackgroundWork(c: Conversation, modifier: Modifier = Modifier) {
                 w.agent?.messages?.flatMap { it.toolCalls }?.filter { it.state == ToolCall.State.Confirm }?.forEach { Box(Modifier.padding(top = 6.dp)) { ToolCard(it) } }
             }
         }
+    }
+}
+
+/** Reads the message aloud with the phone's voice ([Speaker]); tap again to stop. */
+@Composable
+fun SpeakButton(text: String) {
+    IconButton(onClick = { Speaker.toggle(text) }) {
+        if (Speaker.speaking) Ic(R.drawable.ic_stop, "Stop", tint = MaterialTheme.colorScheme.primary)
+        else Ic(R.drawable.ic_volume, "Read aloud")
     }
 }
 
