@@ -101,6 +101,8 @@ data class Settings(
     val compactAt: Int = 0,
     /** A waiting command's notification can also allow all of its chat's ("Allow all", [Answering]); else only the chat can. */
     val allowAllNotified: Boolean = false,
+    /** When an answer finishes, read it aloud with the phone's voice. */
+    val speakAnswers: Boolean = false,
 ) {
     /** Whether the tool [name] is on: all are until turned off, but for [Tools.OPT_IN]. */
     fun has(name: String) = if (name in Tools.OPT_IN) name in toolsOn else name !in toolsOff
@@ -139,6 +141,7 @@ class App : Application() {
         PageTests.init(this)
         Background.init(this)
         Tailscale.init(this)
+        Speaker.init(this)
         LocalNetwork.app = applicationContext
         Files.init(this)
         Shares.init(this)
@@ -197,6 +200,7 @@ fun settingsFrom(j: JSONObject): Settings {
         freeOnly = j.optBoolean("freeOnly"),
         compactAt = j.optInt("compactAt", d.compactAt).takeIf { it in COMPACT_AT } ?: 0,
         allowAllNotified = j.optBoolean("allowAllNotified"),
+        speakAnswers = j.optBoolean("speakAnswers"),
     )
 }
 
@@ -236,6 +240,7 @@ fun Settings.toJson(): JSONObject = JSONObject()
     .put("freeOnly", freeOnly)
     .put("compactAt", compactAt)
     .put("allowAllNotified", allowAllNotified)
+    .put("speakAnswers", speakAnswers)
 
 /** The settings, kept as one JSON blob encrypted with a key that never leaves the Android Keystore. */
 object Prefs {

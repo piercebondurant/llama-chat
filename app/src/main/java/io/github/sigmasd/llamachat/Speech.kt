@@ -1,6 +1,9 @@
 package io.github.sigmasd.llamachat
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -84,4 +87,51 @@ object Speech {
         tts?.stop()
         waiting.keys.toList().forEach { waiting.remove(it)?.invoke("end", null) }
     }
+}
+
+/**
+ * Reads the chat's answers aloud with the phone's voice: a message's speaker button, or [Settings.speakAnswers]
+ * reading each answer as it finishes. Built on [Speech]'s text-to-speech.
+ */
+object Speaker {
+    fun init(context: Context) {
+        Speech.warm(context)
+    }
+
+    /** Whether something is being read now: the speaking message's button shows the stop. */
+    var speaking by mutableStateOf(false)
+        private set
+
+    /** Reads [text] aloud, quieting whatever was being read. */
+    fun speak(text: String) {
+        if (text.isBlank()) return
+        stop()
+        speaking = true
+        Speech.speak("answer", spoken(text), "", 1f, 1f) { event, _ -> if (event != "start") speaking = false }
+    }
+
+    /** A message's speaker button: reads it aloud, or quiets what's being read. */
+    fun toggle(text: String) {
+        if (speaking) stop() else speak(text)
+    }
+
+    fun stop() {
+        Speech.stop()
+        speaking = false
+    }
+
+    /** [text] as it should be said: the Markdown gone, so the voice doesn't read out asterisks and brackets. */
+    fun spoken(text: String): String = text
+        .replace(Regex("```[^`]*```")) { it.value.removePrefix("```").removeSuffix("```").trim() }
+        .replace(Regex("`([^`]*)`"), "$1")
+        .replace(Regex("!\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+        .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+        .replace(Regex("(?m)^\\s{0,3}#{1,6}\\s+"), "")
+        .replace(Regex("(?m)^\\s{0,3}>\\s?"), "")
+        .replace(Regex("(?m)^\\s*[-*+]\\s+"), "")
+        .replace(Regex("(?m)^\\s{0,3}([-*_]\\s*){3,}$"), "")
+        .replace(Regex("(\\*{1,3}|_{1,3}|~~)(?=\\S)"), "")
+        .replace(Regex("(?<=\\S)(\\*{1,3}|_{1,3}|~~)"), "")
+        .replace(Regex(" {2,}"), " ")
+        .trim()
 }

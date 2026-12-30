@@ -592,6 +592,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
 
     fun stop() {
         if (busy || paused) hush()
+        Speaker.stop()
         held = false
         paused = false
         job?.cancel()
@@ -1096,6 +1097,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                 if (!busy) Live.answering.remove(this@Conversation)
                 save()
                 if (job === me && !held && reply?.error == null) nameIt()
+                if (job === me && !held && Prefs.current.speakAnswers && reply?.error == null) reply?.let { Speaker.speak(it.content) }
                 // It ended without giving the last calls' results (told to answer, it called tools; a new chat goes on).
                 if (job === me && !held && !paused && reply?.error == null && reply?.toolCalls?.isNotEmpty() == true) hush()
                 next?.let(::continueIn)

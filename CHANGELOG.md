@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Read answers aloud: a speaker button on the model's messages reads them with the phone's voice, and Settings -> Voice ->
+  "Speak answers" reads every answer as it finishes. Tapping the button again, or sending a new message, quiets it.
+
 ## 0.4.29
 
 - "Allow all" on notifications, for those who turn it on in Settings → Advanced: when a Termux command waits for your
