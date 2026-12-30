@@ -56,4 +56,11 @@ class WaryTest {
         assertNull(Gateway.cut(s, GatewayError("model not found")))
         assertNull(Gateway.cut(s, java.io.IOException("Trust anchor for certification path not found")))
     }
+
+    @Test
+    fun aNotificationDecidesOnlyWhatItShowsWhole() {
+        assertTrue(Tools.fitsNotification("Termux: ls -la ~/storage/downloads"))
+        assertFalse("a long command's end would go unread", Tools.fitsNotification("Termux: echo " + "a".repeat(300) + "; rm -rf ~"))
+        assertFalse(Tools.fitsNotification("Termux: a\nb\nc\nd\ne\nrm -rf ~"))
+    }
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.28
+
+- Approve or deny a step from its notification, without opening the app: Termux commands, reminders, scheduled tasks,
+  deletions, Do Not Disturb. Approve asks to unlock the phone first. What opens another app, needs a permission or has
+  more to read still opens the chat.
+- Each step that waits has a notification of its own, which opens its chat: with two chats waiting, only one was told.
+- Compact long chats earlier: Settings → Long chats has them compacted after an answer, once they take 50 to 90% of the
+  model's context. Until you pick one, only when they no longer fit, as before.
+- Thanks to piercebondurant, who proposed both and built them first on their fork.
+
 ## 0.4.27
 
 - OpenCode's free models are no longer listed: OpenCode answers them only to its own app, so they gave an error here.

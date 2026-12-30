@@ -1,0 +1,3 @@
+Approve or deny a step from its notification, without opening the app. Approve asks to unlock the phone first.
+Settings → Long chats: have long chats compacted earlier, once they take 50 to 90% of the model's context.
+Both proposed by piercebondurant, who built them first on their fork.

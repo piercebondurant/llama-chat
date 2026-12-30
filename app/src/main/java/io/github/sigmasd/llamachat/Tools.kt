@@ -605,6 +605,20 @@ object Tools {
             // the phone's location switch is off: then the card offers to turn it on).
             (call.name == "get_location" && (!granted(Manifest.permission.ACCESS_COARSE_LOCATION) || !locationOn()))
 
+    /** What a tap on the notification can let through: it runs without opening another app. */
+    private val quiet = setOf("termux", "remind", "schedule_task", "delete_scheduled_task", "delete_reminders", "delete_file", "do_not_disturb")
+
+    /**
+     * Whether [call] can be decided from its notification, with the app off screen. Not when it needs a permission or a
+     * setting first, nor when its card has more to read: a warning, a skill, or more than a notification shows.
+     */
+    fun offScreen(call: ToolCall) = call.name in quiet && call.guarded == null && !call.leaving && call.install == null && call.skill == null &&
+        permission(call) == null && (call.name != "do_not_disturb" || Phone.dndGranted(app)) &&
+        (call.name !in setOf("remind", "schedule_task") || holds(call).isEmpty()) && fitsNotification(describe(call))
+
+    /** Short enough to be read whole in a notification: nobody approves the part of a command they weren't shown. */
+    internal fun fitsNotification(text: String) = text.length <= 240 && text.lines().size <= 5
+
     private fun locationOn() = app.getSystemService(LocationManager::class.java).isLocationEnabled
 
     private fun granted(permission: String) = app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -966,11 +980,11 @@ object Tools {
             return "Not done: this is a scheduled run, with nobody there to confirm it. Tell the user what to do instead."
         } else if (ask && !unattended) {
             call.state = ToolCall.State.Confirm
-            Answering.waitingFor(describe(call))
+            Answering.waitingFor(call, chat?.takeIf { it.persist }?.id)
             val decided = try {
                 call.awaitDecision()
             } finally {
-                Answering.waitingFor(null)
+                Answering.decided(call)
             }
             context = decided ?: run {
                 call.state = ToolCall.State.Declined

@@ -97,6 +97,8 @@ data class Settings(
     val onlyLocal: ModelRef? = null,
     /** The model list shows only what costs nothing ([Picker.free]). */
     val freeOnly: Boolean = false,
+    /** A chat is compacted by itself after an answer, once it takes this percent of the model's context; 0: only when it no longer fits. */
+    val compactAt: Int = 0,
 ) {
     /** Whether the tool [name] is on: all are until turned off, but for [Tools.OPT_IN]. */
     fun has(name: String) = if (name in Tools.OPT_IN) name in toolsOn else name !in toolsOff
@@ -148,6 +150,9 @@ class App : Application() {
     }
 }
 
+/** The choices for [Settings.compactAt]. */
+val COMPACT_AT = listOf(0, 90, 80, 70, 60, 50)
+
 /**
  * The settings from their JSON, anything missing taking its default. A blob from before the list (one baseUrl
  * and its key) gives a list of one.
@@ -188,6 +193,7 @@ fun settingsFrom(j: JSONObject): Settings {
         pageModel = ref(j, "pageModel"),
         onlyLocal = ref(j, "onlyLocal"),
         freeOnly = j.optBoolean("freeOnly"),
+        compactAt = j.optInt("compactAt", d.compactAt).takeIf { it in COMPACT_AT } ?: 0,
     )
 }
 
@@ -225,6 +231,7 @@ fun Settings.toJson(): JSONObject = JSONObject()
     .put("pageModel", pageModel?.toJson())
     .put("onlyLocal", onlyLocal?.toJson())
     .put("freeOnly", freeOnly)
+    .put("compactAt", compactAt)
 
 /** The settings, kept as one JSON blob encrypted with a key that never leaves the Android Keystore. */
 object Prefs {

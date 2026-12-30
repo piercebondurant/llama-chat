@@ -94,6 +94,18 @@ class CompactTest {
     }
 
     @Test
+    fun isDoneByItselfAtTheUsersShare() {
+        val m = chat(10, 300) // about 6000 tokens
+        assertFalse("off", Compact.due(m, 9000, 10_000, 0, 1300))
+        assertFalse(Compact.due(m, 6900, 10_000, 70, 1300))
+        assertTrue(Compact.due(m, 7000, 10_000, 70, 1300))
+        assertTrue("a big context's numbers don't overflow", Compact.due(chat(4, 100_000), 1_600_000, 2_000_000, 80, 20_000))
+        // The tools fill a small context by themselves: another summary would gain next to nothing.
+        assertFalse(Compact.due(chat(3, 300), 9000, 10_000, 70, 1300))
+        assertFalse("just compacted", Compact.due(m + Compact.message("S") + chat(1, 300), 9000, 10_000, 70, 1300))
+    }
+
+    @Test
     fun staysInTheChatsFile() {
         val c = Conversation(Task.Chat, "x").apply { messages += chat(2, 300); messages.add(2, Compact.message("S").also { it.at = 5; it.stats = Event.Stats(0.0, 0, 900, 0) }) }
         val back = History.from(JSONObject(History.json(c).toString()), "x")

@@ -79,6 +79,17 @@ object Compact {
         return null
     }
 
+    /**
+     * Whether a chat that takes [used] tokens of [size] is compacted by itself, at the user's [percent] (0: only once it
+     * doesn't fit). Not when little would go: with a small context, the tools and the last messages alone can be more
+     * than that share, and each answer would be followed by another summary.
+     */
+    fun due(messages: List<Msg>, used: Int, size: Int, percent: Int, room: Int): Boolean {
+        if (percent <= 0 || used * 100L < size.toLong() * percent) return false
+        val at = cut(messages, room) ?: return false
+        return messages.subList(start(messages), at).filter { !it.compact }.sumOf(::weight) >= maxOf(1500, size / 10)
+    }
+
     private const val WHAT = "Write a summary that will stand for all of it, for the assistant to go on from. Give, with short headings: " +
         "what the user wants, in their own words where the wording matters, and what they said about how to do it; " +
         "what was found out and decided (names, numbers, dates, links, exact errors); " +

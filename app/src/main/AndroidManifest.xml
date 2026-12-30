@@ -102,6 +102,7 @@
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver android:name=".TermuxAnswer" android:exported="false" />
+        <receiver android:name=".TapButton" android:exported="false" />
 
         <receiver android:name=".Alarms" android:exported="false">
             <intent-filter>

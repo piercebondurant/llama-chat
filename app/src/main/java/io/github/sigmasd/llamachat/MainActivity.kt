@@ -816,7 +816,7 @@ private fun RenameDialog(old: String, close: () -> Unit, rename: (String) -> Uni
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Unit) {
     val s by Prefs.state.collectAsState()
@@ -1110,6 +1110,19 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
                 style = MaterialTheme.typography.bodyMedium,
             )
             OutlinedButton(onClick = { saveServer(); save(); openTools() }) { Text("Choose tools") }
+
+            HorizontalDivider()
+            Text("Long chats", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Compacting puts a summary in place of a chat's older messages, for the model. You can still read them, and undo it. " +
+                    "A chat is always compacted when it no longer fits in the model's context. It can also be done earlier, after an answer, once the chat takes:",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                COMPACT_AT.forEach { p ->
+                    FilterChip(s.compactAt == p, { Prefs.update { it.copy(compactAt = p) } }, label = { Text(if (p == 0) "Only when full" else "$p%") })
+                }
+            }
 
             HorizontalDivider()
             Text("Text tasks", style = MaterialTheme.typography.titleMedium)

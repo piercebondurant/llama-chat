@@ -33,4 +33,11 @@ class SettingsTest {
         assertEquals("192.168.1.5", serverName("http://192.168.1.5:8080/v1"))
         assertEquals("[::1]", serverName("http://[::1]:9931/v1"))
     }
+
+    @Test
+    fun whenToCompactIsKeptAndOffUntilChosen() {
+        assertEquals(0, settingsFrom(JSONObject()).compactAt)
+        assertEquals(70, settingsFrom(Settings(compactAt = 70).toJson()).compactAt)
+        assertEquals("not one of the choices", 0, settingsFrom(JSONObject().put("compactAt", 3)).compactAt)
+    }
 }

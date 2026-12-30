@@ -375,9 +375,10 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
 
     /**
      * Summarises the older messages, for the model to go on from the summary: when the user asks, with what to keep
-     * above all in [focus]. Nothing is deleted ([undoCompact]).
+     * above all in [focus]. Nothing is deleted ([undoCompact]). [by]: it's done by itself after an answer ([crowded]),
+     * by the model that gave it.
      */
-    fun compact(focus: String = "") {
+    fun compact(focus: String = "", by: Pair<Server, String>? = null) {
         compactError = when {
             busy -> "Wait until the answer is written, then compact the chat."
             Compact.cut(messages, keptRoom()) == null -> "There's little to compact in this chat yet."
@@ -393,7 +394,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
             var stopped = false
             Answering.started()
             try {
-                val to = pinned ?: if (localOnly) Local.pick() else Gateway.target(settings())
+                val to = by ?: pinned ?: if (localOnly) Local.pick() else Gateway.target(settings())
                 if (leavesHome(to)) throw GatewayError("it ran on a local model, and ${shortModel(to.second)} is in the cloud. Pick a local model first")
                 answeredBy(to)
                 summarise(to, focus)
@@ -402,6 +403,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                 throw e
             } catch (e: Exception) {
                 compactError = "The chat couldn't be compacted: ${e.message ?: e}"
+                if (by != null) leftLong = true
             } finally {
                 Answering.ended()
                 if (job === me || job == null) busy = false
@@ -412,10 +414,21 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
         }
     }
 
+    /** Compacting it by itself failed, or the user undid it: that isn't tried again while the chat is open. */
+    private var leftLong = false
+
+    /** An answer is in, and the chat takes the share of the context at which the user has chats compacted. */
+    private fun crowded(): Boolean {
+        if (!persist || unattended || task == Task.Agent || leftLong) return false
+        val (used, size) = usage() ?: return false
+        return Compact.due(messages, used, size, settings().compactAt, keptRoom())
+    }
+
     /** Takes the summary [m] out: the model is sent what it stood for again. */
     fun undoCompact(m: Msg) {
         val at = messages.indexOf(m)
         if (busy || at < 0) return
+        leftLong = true
         // An answer given since was counted without what comes back.
         val more = messages.subList(Compact.start(messages.subList(0, at)), at).sumOf(Compact::weight) - Compact.weight(m)
         counted()?.takeIf { it !== m }?.let { it.stats = it.stats!!.copy(prompt = it.stats!!.prompt + more) }
@@ -938,6 +951,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
             var reply: Msg? = null
             // The brief of a new chat to go on in (new_chat), opened once this answer ends.
             var next: ToolCall? = null
+            var done = false
             Answering.started()
             try {
                 hushing?.join()
@@ -1058,6 +1072,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     }
                     save()
                 }
+                done = true
             } catch (e: CancellationException) {
                 reply?.let { r ->
                     // Calls cut off while being written: their half arguments would make the server refuse the chat.
@@ -1071,7 +1086,10 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                 reply?.error = e.message ?: e.toString()
             } finally {
                 // (What ended during the last step makes the model go on, with the app off screen too.)
-                if (Background.ended(id).isNotEmpty()) Answering.bridge()
+                val more = Background.ended(id).isNotEmpty()
+                // Nothing follows this answer: time to make room, if the user wants that before the chat is full.
+                val by = target?.takeIf { done && job === me && !held && !paused && next == null && queued.isEmpty() && !more && crowded() }
+                if (more || by != null) Answering.bridge()
                 Answering.ended()
                 // A newer answer may already be running: it owns `busy` now.
                 if (job === me || job == null) busy = false
@@ -1089,6 +1107,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     else Background.ended(id).lastOrNull()?.let { w ->
                         if (Live.current === this@Conversation && Answering.up) scope.launch { Background.wake(this@Conversation, w) } else Background.tell(w)
                     }
+                    if (by != null) scope.launch { if (!busy && queued.isEmpty()) compact(by = by) }
                 }
             }
         }
