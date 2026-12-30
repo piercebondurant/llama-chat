@@ -215,7 +215,7 @@ object Speaker {
                 }
                 val (plain, wav) = synth.await()
                 // Start the next sentence's synthesis while this one plays.
-                synth = synchronized(queue).let { q -> if (q.isEmpty()) null else synthesize(q.removeFirst()) }
+                synth = if (synchronized(queue) { queue.isEmpty() }) null else synthesize(synchronized(queue) { queue.removeFirst() })
                 if (myGen != gen) break
                 if (wav != null) { if (!play(wav)) break } else say(plain)
             }
@@ -308,7 +308,8 @@ object Speaker {
         .replace("\u00b1", " plus or minus ")
         .replace("&", " and ")
         .replace(Regex("[\u2022\u25e6\u2023\u2605\u2606\u2713\u2714\u2717\u2718\u25cf\u25cb]"), "")
-        .replace(Regex("[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]"), "")
+        .replace(Regex("[\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]"), "")
+        .replace(Regex("[\uD800-\uDBFF][\uDC00-\uDFFF]"), "")
         .replace(Regex("([^.!?\u2026])\\s*\\n\\s*"), "$1. ")
         .replace(Regex("\\s*\n\\s*"), " ")
         .replace(Regex(" {2,}"), " ")
