@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Answers can be read aloud by the server's own voice: a speaker button on the model's messages, and Settings -> Voice ->
+  "Speak answers". When a server lists a TTS model (a Kokoro model on llama-server), the answer is synthesized on the server and
+  played; else the phone's voice reads it.
+
 - Read answers aloud: a speaker button on the model's messages reads them with the phone's voice, and Settings -> Voice ->
   "Speak answers" reads every answer as it finishes. Tapping the button again, or sending a new message, quiets it.
 

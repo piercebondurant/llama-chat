@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -102,12 +104,37 @@ object Speaker {
     var speaking by mutableStateOf(false)
         private set
 
-    /** Reads [text] aloud, quieting whatever was being read. */
+    private val scope = MainScope()
+    private var player: android.media.MediaPlayer? = null
+
+    /**
+     * Reads [text] aloud, quieting whatever was being read: the server's TTS model when one lists one
+     * ([Gateway.synthesize]), else the phone's own voice ([Speech]).
+     */
     fun speak(text: String) {
         if (text.isBlank()) return
         stop()
         speaking = true
-        Speech.speak("answer", spoken(text), "", 1f, 1f) { event, _ -> if (event != "start") speaking = false }
+        val plain = spoken(text)
+        val tts = Models.tts
+        if (tts == null) {
+            Speech.speak("answer", plain, "", 1f, 1f) { event, _ -> if (event != "start") speaking = false }
+            return
+        }
+        scope.launch {
+            try {
+                val wav = Gateway.synthesize(plain)
+                if (!speaking) return@launch
+                val p = android.media.MediaPlayer()
+                player = p
+                p.setDataSource(java.io.ByteArrayInputStream(wav))
+                p.prepare()
+                p.setOnCompletionListener { stop() }
+                p.start()
+            } catch (e: Exception) {
+                if (speaking) Speech.speak("answer", plain, "", 1f, 1f) { event, _ -> if (event != "start") speaking = false }
+            }
+        }
     }
 
     /** A message's speaker button: reads it aloud, or quiets what's being read. */
@@ -117,6 +144,8 @@ object Speaker {
 
     fun stop() {
         Speech.stop()
+        player?.let { runCatching { it.stop(); it.release() } }
+        player = null
         speaking = false
     }
 
