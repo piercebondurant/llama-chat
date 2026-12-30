@@ -99,6 +99,8 @@ data class Settings(
     val freeOnly: Boolean = false,
     /** A chat is compacted by itself after an answer, once it takes this percent of the model's context; 0: only when it no longer fits. */
     val compactAt: Int = 0,
+    /** A waiting command's notification can also allow all of its chat's ("Allow all", [Answering]); else only the chat can. */
+    val allowAllNotified: Boolean = false,
 ) {
     /** Whether the tool [name] is on: all are until turned off, but for [Tools.OPT_IN]. */
     fun has(name: String) = if (name in Tools.OPT_IN) name in toolsOn else name !in toolsOff
@@ -194,6 +196,7 @@ fun settingsFrom(j: JSONObject): Settings {
         onlyLocal = ref(j, "onlyLocal"),
         freeOnly = j.optBoolean("freeOnly"),
         compactAt = j.optInt("compactAt", d.compactAt).takeIf { it in COMPACT_AT } ?: 0,
+        allowAllNotified = j.optBoolean("allowAllNotified"),
     )
 }
 
@@ -232,6 +235,7 @@ fun Settings.toJson(): JSONObject = JSONObject()
     .put("onlyLocal", onlyLocal?.toJson())
     .put("freeOnly", freeOnly)
     .put("compactAt", compactAt)
+    .put("allowAllNotified", allowAllNotified)
 
 /** The settings, kept as one JSON blob encrypted with a key that never leaves the Android Keystore. */
 object Prefs {

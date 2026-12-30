@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.29
+
+- "Allow all" on notifications, for those who turn it on in Settings → Advanced: when a Termux command waits for your
+  OK, its notification can also let that chat run its next commands without asking. Off, only the chat itself offers it,
+  as before. Once a chat has read email or notifications, its commands ask again. Proposed by piercebondurant.
+- Settings has an Advanced section, for options most people don't need.
+
 ## 0.4.28
 
 - Approve or deny a step from its notification, without opening the app: Termux commands, reminders, scheduled tasks,

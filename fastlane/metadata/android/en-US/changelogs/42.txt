@@ -1,0 +1,2 @@
+"Allow all" on notifications, if you turn it on in the new Settings → Advanced: a waiting Termux command's notification can also let that chat run its next commands without asking. Off unless you turn it on.
+Proposed by piercebondurant.

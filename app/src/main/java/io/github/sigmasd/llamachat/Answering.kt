@@ -101,8 +101,11 @@ object Answering {
         awake()
     }
 
-    /** A button of a waiting call's notification ([TapButton]): the call it was shown for is run, or not (main thread). */
-    fun tapped(id: String, yes: Boolean) {
+    /**
+     * A button of a waiting call's notification ([TapButton]): the call it was shown for is run, or not (main thread).
+     * With [all], so are the next commands of its chat (or agent), as with the card's "Run all".
+     */
+    fun tapped(id: String, yes: Boolean, all: Boolean = false) {
         val w = waiting.firstOrNull { it.id == id }
         when {
             // (left by an app that ended meanwhile: nothing waits for it)
@@ -111,21 +114,24 @@ object Answering {
             // Before Android 12 a button can't ask for the phone to be unlocked: a yes counts only once it is.
             Build.VERSION.SDK_INT < 31 && app.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked ->
                 android.widget.Toast.makeText(app, "Unlock the phone first", android.widget.Toast.LENGTH_SHORT).show()
-            Tools.offScreen(w.call) -> w.call.confirm(app)
+            Tools.offScreen(w.call) -> {
+                if (all && Prefs.current.allowAllNotified) w.call.session?.free = true
+                w.call.confirm(app)
+            }
             // It needs the app since (a permission was taken back): said again, without the buttons.
             else -> notifyWait(w)
         }
     }
 
-    private fun notifyWait(w: Wait) = notifyTap(Tools.describe(w.call), w.chat, w.id, buttons = Tools.offScreen(w.call))
+    private fun notifyWait(w: Wait) = notifyTap(Tools.describe(w.call), w.chat, w.id, buttons = Tools.offScreen(w.call), all = w.call.session.takeIf { Prefs.current.allowAllNotified })
 
     /** An answer paused after [steps] steps, in [chat] (null: not one the history has): said like a step waiting for a tap. */
     fun paused(chat: String?, steps: Int) {
         if (shown == 0) notifyTap("$steps steps so far: tap Continue in the chat to let it go on.", chat)
     }
 
-    /** [id]: the waiting call's. [buttons]: it can be decided right there. */
-    private fun notifyTap(what: String, chat: String?, id: String? = null, buttons: Boolean = false) {
+    /** [id]: the waiting call's. [buttons]: it can be decided right there, and with it [all] the commands of its chat or agent (null: not offered). */
+    private fun notifyTap(what: String, chat: String?, id: String? = null, buttons: Boolean = false, all: Termux.Session? = null) {
         val nm = app.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(app, TAP_ID, Intent(app, MainActivity::class.java).setIdentifier(id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.EXTRA_CHAT, chat), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -137,14 +143,15 @@ object Answering {
             .setContentIntent(open)
             .setAutoCancel(true)
         if (id != null && buttons) {
-            n.addAction(NotificationCompat.Action.Builder(0, "Approve", button(id, true)).setAuthenticationRequired(true).build())
-            n.addAction(0, "Deny", button(id, false))
+            n.addAction(NotificationCompat.Action.Builder(0, "Approve", button(id, TapButton.APPROVE)).setAuthenticationRequired(true).build())
+            n.addAction(0, "Deny", button(id, TapButton.DENY))
+            if (all != null) n.addAction(NotificationCompat.Action.Builder(0, if (all.agent) "Allow all for agent" else "Allow all", button(id, TapButton.APPROVE_ALL)).setAuthenticationRequired(true).build())
         }
         nm.notify(id, TAP_ID, n.build())
     }
 
-    private fun button(id: String, yes: Boolean) = PendingIntent.getBroadcast(
-        app, 0, Intent(app, TapButton::class.java).setAction(if (yes) TapButton.APPROVE else TapButton.DENY).setIdentifier(id),
+    private fun button(id: String, action: String) = PendingIntent.getBroadcast(
+        app, 0, Intent(app, TapButton::class.java).setAction(action).setIdentifier(id),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -184,14 +191,15 @@ object Answering {
     }
 }
 
-/** Approve and Deny, on the notification of a call that waits for a tap. */
+/** Approve, Deny and Allow all, on the notification of a call that waits for a tap. */
 class TapButton : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        Answering.tapped(intent.identifier ?: return, intent.action == APPROVE)
+        Answering.tapped(intent.identifier ?: return, yes = intent.action == APPROVE || intent.action == APPROVE_ALL, all = intent.action == APPROVE_ALL)
     }
 
     companion object {
         const val APPROVE = "io.github.sigmasd.llamachat.APPROVE"
+        const val APPROVE_ALL = "io.github.sigmasd.llamachat.APPROVE_ALL"
         const val DENY = "io.github.sigmasd.llamachat.DENY"
     }
 }

@@ -38,6 +38,8 @@ class SettingsTest {
     fun whenToCompactIsKeptAndOffUntilChosen() {
         assertEquals(0, settingsFrom(JSONObject()).compactAt)
         assertEquals(70, settingsFrom(Settings(compactAt = 70).toJson()).compactAt)
+        assertEquals("off until turned on", false, settingsFrom(JSONObject()).allowAllNotified)
+        assertEquals(true, settingsFrom(Settings(allowAllNotified = true).toJson()).allowAllNotified)
         assertEquals("not one of the choices", 0, settingsFrom(JSONObject().put("compactAt", 3)).compactAt)
     }
 }

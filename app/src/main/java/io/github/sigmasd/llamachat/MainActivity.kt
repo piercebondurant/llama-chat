@@ -1208,6 +1208,23 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
             BackupSettings()
 
             HorizontalDivider()
+            Text("Advanced", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("“Allow all” on notifications")
+                    Text(
+                        "When a Termux command waits for your OK, its notification can also let that chat run all its next commands without asking. Off: only the chat itself offers it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+                Switch(
+                    checked = s.allowAllNotified, onCheckedChange = { v -> Prefs.update { it.copy(allowAllNotified = v) } },
+                    modifier = Modifier.semantics { contentDescription = "Allow all on notifications" },
+                )
+            }
+
+            HorizontalDivider()
             Text("About", style = MaterialTheme.typography.titleMedium)
             Text("Llama Chat ${BuildConfig.VERSION_NAME} · GPL-3.0-or-later", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
