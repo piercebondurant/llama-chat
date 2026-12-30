@@ -63,8 +63,9 @@ data class Model(
     /** A provider's model that costs nothing. */
     val free: Boolean = false,
 ) {
-    /** A speech-to-text model is "transcribe"; a text-to-speech one (Kokoro on llama-server, tagged in its id) is not a chat model either. */
-    val isTts get() = kind == "tts" || id.contains("tts", true) || id.contains("kokoro", true) || id.contains("speech", true)
+    /** A speech-to-text model is "transcribe"; a text-to-speech one (Kokoro on llama-server, tagged in its id) is not a chat model either.
+     * The id tags must stand alone ("-tts", ".kokoro"), so a chat model merely named after speech stays a chat model. */
+    val isTts get() = kind == "tts" || Regex("(?i)(^|[-_.:/])(tts|kokoro)([-_.:/]|$)").containsMatchIn(id)
     val isChat get() = kind != "transcribe" && !isTts
 }
 

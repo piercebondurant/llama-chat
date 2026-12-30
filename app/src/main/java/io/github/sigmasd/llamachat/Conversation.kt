@@ -992,6 +992,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     }
                 }
                 if (full()) compactFull()
+                if (Prefs.current.speakAnswers) Speaker.begin()
                 while (true) {
                     if (!cut) clearOld()
                     // With nobody to ask, the last step has no tools, so a long search still ends in an answer.
@@ -1000,7 +1001,6 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     val history = sent()
                     val r = Msg(Role.Assistant)
                     reply = r
-                    if (Prefs.current.speakAnswers) Speaker.begin()
                     messages += r
                     r.at = System.currentTimeMillis()
                     try {
@@ -1021,6 +1021,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     steps++
                     // Qwen answers start with a blank line after thinking: drop it.
                     r.content = r.content.trim()
+                    if (Prefs.current.speakAnswers) Speaker.flush(r.content)
                     if (r.toolCalls.isEmpty()) break
                     if (last) {
                         // Told to answer without tools, it called some anyway: they don't run, and the answer ends here.

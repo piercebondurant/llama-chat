@@ -1192,7 +1192,7 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
                 Switch(checked = s.speakAnswers, onCheckedChange = { v -> Prefs.update { it.copy(speakAnswers = v) } })
             }
             Text(
-                "When an answer finishes, read it aloud with the phone's voice.",
+                "Read answers aloud as they are written, with the server's voice when it has one, else the phone's.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline,
             )

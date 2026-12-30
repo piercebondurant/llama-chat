@@ -101,7 +101,7 @@ data class Settings(
     val compactAt: Int = 0,
     /** A waiting command's notification can also allow all of its chat's ("Allow all", [Answering]); else only the chat can. */
     val allowAllNotified: Boolean = false,
-    /** When an answer finishes, read it aloud with the phone's voice. */
+    /** Read answers aloud as they are written: the server's voice when it lists a TTS model, else the phone's. */
     val speakAnswers: Boolean = false,
 ) {
     /** Whether the tool [name] is on: all are until turned off, but for [Tools.OPT_IN]. */

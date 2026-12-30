@@ -98,8 +98,8 @@ object Speech {
 }
 
 /**
- * Reads the chat's answers aloud with the phone's voice: a message's speaker button, or [Settings.speakAnswers]
- * reading each answer as it finishes. Built on [Speech]'s text-to-speech.
+ * Reads the chat's answers aloud: a message's speaker button, or [Settings.speakAnswers] reading every
+ * answer. The server's TTS model speaks when the server lists one, else the phone's voice ([Speech]).
  *
  * While an answer is still being written, [Conversation] calls [begin] and then [feed] with each streamed
  * token, so completed sentences are queued as they arrive and [start] reads them out — synthesizing the next
@@ -153,6 +153,16 @@ object Speaker {
         if (cut <= 0) return
         fed += cut
         enqueue(spoken(s.substring(0, cut)))
+    }
+
+    /** A round ended before the answer was done (it called a tool): queue its remainder and keep reading. */
+    fun flush(text: String) {
+        if (!active || text.length <= fed) return
+        var rest = text.substring(fed)
+        // As in feed: an unfinished code block is not read.
+        if (Regex("```").findAll(rest).count() % 2 == 1) rest = rest.substring(0, rest.lastIndexOf("```"))
+        if (rest.isNotBlank()) enqueue(spoken(rest))
+        fed = text.length
     }
 
     /** The answer is done: queue whatever is left of [text] and stop listening. */
