@@ -46,6 +46,10 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- The phone's voice, whichever app gives it (answers read aloud, speech in the model's pages). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- "Open an app": find it by name among the launcher's apps. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

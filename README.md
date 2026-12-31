@@ -62,7 +62,8 @@ Each server's models show up in the same picker, so one chat can use Claude and 
   long-press within 10 minutes goes on with the same chat. Also a
   quick-settings tile and a home-screen widget.
 - **Voice**: your server writes down what you say as you speak (`/v1/audio/transcriptions`; llamatop runs Cohere
-  Transcribe on your PC, so your voice doesn't leave it), or the phone does.
+  Transcribe on your PC, so your voice doesn't leave it), or the phone does. Answers can be read aloud, by the phone's
+  voice or one on your PC (`/v1/audio/speech`).
 - **Gmail**: the model searches and reads your mail and saves attachments (read only, with an app password),
   and drafts emails for you to send. Once a chat has read email or notifications, what it sends to the web
   waits for your tap.

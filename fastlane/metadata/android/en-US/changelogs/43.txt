@@ -1,0 +1,3 @@
+Answers read aloud: a speaker button under each answer, or turn on Settings → Reading aloud to hear answers as they're written.
+The phone's voice reads by default. A voice model on your own computer (Kokoro, with llama.cpp or llamatop) can do it instead.
+Proposed by piercebondurant.

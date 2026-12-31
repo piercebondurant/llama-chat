@@ -1187,6 +1187,35 @@ private fun SettingsScreen(vm: ChatModel, openTools: () -> Unit, close: () -> Un
                 )
             }
 
+            HorizontalDivider()
+            Text("Reading aloud", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Read answers aloud")
+                    Text(
+                        "As they're written, in the chat that's open. The speaker button under an answer reads that one.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+                Switch(checked = s.speakAnswers, onCheckedChange = { v -> Prefs.update { it.copy(speakAnswers = v) } })
+            }
+            listOf(
+                "phone" to ("The phone's voice" to "The one chosen in Android's settings"),
+                "server" to ("A voice on your computer" to (Models.speaker?.let { "${it.id}: answers go only to your server. The phone's voice reads what it can't" }
+                    ?: if (Models.loaded) "Your servers list no voice model (llamatop can run one): the phone's voice reads" else "Your server's voice model")),
+            ).forEach { (key, label) ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { Prefs.update { it.copy(speakWith = key) } },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = s.speakWith == key, onClick = { Prefs.update { it.copy(speakWith = key) } })
+                    Column {
+                        Text(label.first)
+                        Text(label.second, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                    }
+                }
+            }
 
             HorizontalDivider()
             Text("Web search", style = MaterialTheme.typography.titleMedium)

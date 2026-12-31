@@ -40,6 +40,10 @@ class SettingsTest {
         assertEquals(70, settingsFrom(Settings(compactAt = 70).toJson()).compactAt)
         assertEquals("off until turned on", false, settingsFrom(JSONObject()).allowAllNotified)
         assertEquals(true, settingsFrom(Settings(allowAllNotified = true).toJson()).allowAllNotified)
+        val quiet = settingsFrom(JSONObject())
+        assertEquals("nothing is read aloud until turned on, then by the phone", false to "phone", quiet.speakAnswers to quiet.speakWith)
+        val loud = settingsFrom(Settings(speakAnswers = true, speakWith = "server").toJson())
+        assertEquals(true to "server", loud.speakAnswers to loud.speakWith)
         assertEquals("not one of the choices", 0, settingsFrom(JSONObject().put("compactAt", 3)).compactAt)
     }
 }

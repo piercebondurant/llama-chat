@@ -33,6 +33,13 @@ Everything planned for 0.2.0 is in. What's left came up while building it:
 - Gmail: tried on the phone with a real account (Connect, search_email, read_email, a PDF attachment and its
   text, a web search after reading mail waiting for a tap). Not tried yet: draft_email, a scheduled run that
   reads mail, an agent or new_chat carrying the rule on.
+- **Reminders on time** (2026-12-31): the prayer page's reminders came late until battery optimization was turned off
+  for the app. Likely cause: Android 14 and later don't give "Alarms & reminders" by itself, and without it both kinds
+  are inexact (`Schedules.at`, `arm`); an app exempt from battery optimization may set exact ones, which hides it.
+  Not confirmed on the phone. To do: when a page sets reminders (`llamachat.reminders.replace`) and something holds
+  them back, the app says so with its button, as the `remind` card does (`Schedules.holds`); listen for
+  `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED` and `rearm()`, or those already set stay inexact; on phones that
+  freeze apps (`FREEZERS`), quiet reminders use `setAlarmClock` too (the status bar may then show the alarm icon).
 - **Shorter tool descriptions** (2026-12-27): a new chat sends about 9,300 tokens before the first word (46 tools
   8,495, instructions 821). Settings → Tools now shows each tool's size and can keep one for cloud models (0.4.22).
   Next, for every model: the guide to what a page's scripts can do (most of `write_file`'s 1,318), the gallery

@@ -98,6 +98,7 @@ class Voice(private val context: Context) {
     fun start(onText: (String) -> Unit) {
         cancel()
         error = null
+        Aloud.stop() // or the mic would hear it
         language = Prefs.current.dictationLanguage.ifBlank { null }
         if (Prefs.current.voice == "phone") startPhone(onText) else startPc(onText)
     }

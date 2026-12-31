@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.30
+
+- Answers read aloud: tap the speaker button under an answer, or turn on Settings → Reading aloud to hear them as
+  they're written, sentence by sentence. Code is skipped, and only the chat that's open is read. Another app's sound, the
+  mic or leaving the chat stops it.
+- The phone's voice reads, or a voice model on your own computer: Kokoro, with llamatop 0.1.33 or llama.cpp's
+  llama-server. What it can't read (Kokoro only speaks English) goes to the phone's voice. A cloud server is never used.
+- Thanks to piercebondurant, who proposed it and built a first version on their fork.
+
 ## 0.4.29
 
 - "Allow all" on notifications, for those who turn it on in Settings → Advanced: when a Termux command waits for your
