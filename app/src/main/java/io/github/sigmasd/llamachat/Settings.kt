@@ -339,6 +339,48 @@ object Prefs {
     private fun prefs() = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 }
 
+/**
+ * A few settings an artifact's page may read and change (its `llamachat.settings`, [Files.Bridge]): the whitelist.
+ * Everything else, the servers' keys and the mail password among them, stays out of a page's reach. A new setting
+ * is a line in [json], a line in [accepted] and a line in [apply].
+ */
+object QuickSettings {
+    /** The whitelisted settings and their current values, as JSON. */
+    fun json(s: Settings): JSONObject = JSONObject()
+        .put("speakAnswers", s.speakAnswers)
+        .put("speakWith", s.speakWith)
+        .put("listenOnAssist", s.listenOnAssist)
+
+    /**
+     * What [patch] holds for the whitelisted settings, in their own types; a key that's not on the list, or a value
+     * the setting can't take (not a Boolean for a switch, not "phone" or "server" for [Settings.speakWith]), is
+     * left out.
+     */
+    fun accepted(patch: JSONObject): Map<String, Any> {
+        val a = mutableMapOf<String, Any>()
+        (patch.opt("speakAnswers") as? Boolean)?.let { a["speakAnswers"] = it }
+        (patch.opt("listenOnAssist") as? Boolean)?.let { a["listenOnAssist"] = it }
+        (patch.opt("speakWith") as? String)?.takeIf { it == "phone" || it == "server" }?.let { a["speakWith"] = it }
+        return a
+    }
+
+    /** Puts what the whitelist takes from [patch] into the settings, and returns the values it took as JSON. */
+    fun apply(patch: JSONObject): JSONObject {
+        val taken = accepted(patch)
+        if (taken.isEmpty()) return JSONObject()
+        Prefs.update { s ->
+            s.copy(
+                speakAnswers = taken["speakAnswers"] as? Boolean ?: s.speakAnswers,
+                speakWith = taken["speakWith"] as? String ?: s.speakWith,
+                listenOnAssist = taken["listenOnAssist"] as? Boolean ?: s.listenOnAssist,
+            )
+        }
+        val out = JSONObject()
+        taken.forEach { (k, v) -> out.put(k, v) }
+        return out
+    }
+}
+
 private object Crypt {
     private const val ALIAS = "settings"
 

@@ -352,7 +352,8 @@ document.addEventListener('securitypolicyviolation',function(e){var n=window.lla
     /**
      * `window.llamachat` for the model's pages, over the app's [Bridge] (`llamachatNative`): the files, `ask`
      * and `tool`, which answer with a Promise (a bridge call can't wait), and `notify`. The web's
-     * Notification, which WebView doesn't have, shows through `notify`.
+     * Notification, which WebView doesn't have, shows through `notify`. `settings` (the whitelisted ones) works
+     * only in an artifact; a page of the model's is given none.
      *
      * The app answers the page itself, which hands what isn't its own to the pages it frames (a test of an app does): so
      * each one's ids are its own.
@@ -389,6 +390,7 @@ models:function(o){return call(function(id){n.models(id,!!(o&&o.local))}).then(f
 done:function(x){n.done(x==null?'':typeof x==='string'?x:JSON.stringify(x))},
 tool:function(name,args){return new Promise(function(ok,fail){var id='a'+next+(count++);waiting[id]=[ok,fail];n.tool(id,String(name),JSON.stringify(args||{}))})},
 notify:function(title,text){return n.notify(String(title==null?'':title),String(text==null?'':text))},
+settings:{get:function(){return json(n.settingsGet(),{})},set:function(p){return json(n.settingsSet(JSON.stringify(p||{})),{})}},
 ping:function(host,o){return call(function(id){n.ping(id,String(host),Math.ceil(+(o&&o.timeout)||2))}).then(function(x){return json(x,null)})},
 fetch:function(u,o){o=o||{};var url,h={},b=o.body,type='',late=Math.ceil(+o.timeout)||15;try{url=new URL(String(u&&u.url||u)).href}
 catch(_){return Promise.reject(new TypeError('llamachat.fetch: give the whole address, like http://192.168.1.20:8060/keypress/Home'))}
@@ -745,6 +747,14 @@ $SHIM_AWAY
             }
             return true
         }
+
+        /** The whitelisted settings ([QuickSettings]) and their values, for an artifact's page; a page of the model's is given none. */
+        @JavascriptInterface
+        fun settingsGet(): String = guard { if (page != null) QuickSettings.json(Prefs.current).toString() else "{}" } ?: "{}"
+
+        /** Puts what the whitelist takes from [patch] ([QuickSettings.apply]) into the settings, and returns the values it took; a page of the model's changes nothing. */
+        @JavascriptInterface
+        fun settingsSet(patch: String): String = guard { if (page != null) QuickSettings.apply(JSONObject(patch)).toString() else "{}" } ?: "{}"
 
         /**
          * Android's fingerprint (or screen lock) prompt, for a page's lock: true once passed, false if cancelled.
