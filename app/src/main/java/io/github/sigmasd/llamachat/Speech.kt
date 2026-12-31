@@ -10,8 +10,8 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The phone's text-to-speech, for the web's speechSynthesis in the model's pages (WebView has none): started
- * when a page bridge is made, so its voices are there by the time a page asks.
+ * The phone's text-to-speech, for answers read aloud ([Aloud]) and the web's speechSynthesis in the model's pages
+ * (WebView has none): started when a page bridge is made, so its voices are there by the time a page asks.
  */
 object Speech {
     private var tts: TextToSpeech? = null
@@ -50,6 +50,18 @@ object Speech {
             })
         }
     }
+
+    /** Once the engine is ready (it takes a moment after [warm]); false when it isn't after a while: the phone has none. */
+    suspend fun waitReady(): Boolean {
+        repeat(50) {
+            if (ready) return true
+            kotlinx.coroutines.delay(100)
+        }
+        return ready
+    }
+
+    /** Whether the phone can speak [lang]. */
+    fun knows(lang: String) = lang.isNotBlank() && tts?.takeIf { ready }?.isLanguageAvailable(Locale.forLanguageTag(lang))?.let { it >= TextToSpeech.LANG_AVAILABLE } == true
 
     /** The installed languages, one voice each, as JSON ({name, lang}); empty until the engine is ready. */
     fun voices(): String {

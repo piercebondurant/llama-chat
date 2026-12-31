@@ -93,4 +93,22 @@ class NamedTest {
         assertEquals(listOf(pc), Named.once(two, local, "provider:x").map { it.server })
         assertEquals("provider:x", Named.match("qwen4", two.take(1), isLocal = local, at = pc).server)
     }
+
+    @Test
+    fun aVoiceIsNotAChatModel() {
+        val list = Gateway.modelsFrom(
+            JSONObject(
+                """{"data":[
+                {"id":"chat","meta":{"kind":"chat"},"architecture":{"output_modalities":["text"]}},
+                {"id":"ears","meta":{"kind":"transcribe"}},
+                {"id":"llamatop's","meta":{"kind":"speak","languages":["en"]}},
+                {"id":"llama-server's","architecture":{"output_modalities":["audio"]}},
+                {"id":"both","architecture":{"output_modalities":["text","audio"]}}]}""",
+            ),
+            Server("pc", "http://192.168.1.2:9931/v1"),
+        )
+        assertEquals(listOf("chat", "both"), list.filter { it.isChat }.map { it.id })
+        assertEquals(listOf("llamatop's", "llama-server's", "both"), list.filter { it.speaks }.map { it.id })
+        assertEquals(listOf("en"), list[2].languages)
+    }
 }

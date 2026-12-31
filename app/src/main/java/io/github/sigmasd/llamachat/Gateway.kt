@@ -30,7 +30,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /**
- * A model a server lists: a chat model, or ("transcribe", llamatop's tag) a speech-to-text model. [server] is its
+ * A model a server lists: a chat model, or (llamatop's tags) a speech-to-text model ("transcribe") or a voice, which
+ * reads text aloud ("speak"; a lone llama-server's says that its model gives sound only). [server] is its
  * server's address, [where] the server's name, shown after it ("Qwen4-35B-A3B · pc").
  */
 data class Model(
@@ -62,8 +63,12 @@ data class Model(
     val tools: Boolean = true,
     /** A provider's model that costs nothing. */
     val free: Boolean = false,
+    /** It can read text aloud (`/audio/speech`): a voice, or a chat model that speaks too. */
+    val speaks: Boolean = false,
+    /** The languages it speaks ("en"), when its server says. */
+    val languages: List<String> = emptyList(),
 ) {
-    val isChat get() = kind != "transcribe"
+    val isChat get() = kind != "transcribe" && kind != "speak"
 }
 
 sealed interface Event {
@@ -151,12 +156,15 @@ object Gateway {
             val m = data.getJSONObject(it)
             val meta = m.optJSONObject("meta") ?: JSONObject()
             fun text(key: String) = meta.opt(key) as? String ?: ""
-            val efforts = meta.optJSONArray("efforts")?.let { a -> (0 until a.length()).mapNotNull { k -> a.opt(k) as? String } }.orEmpty()
+            fun list(a: JSONArray?) = a?.let { (0 until it.length()).mapNotNull { k -> it.opt(k) as? String } }.orEmpty()
+            val efforts = list(meta.optJSONArray("efforts"))
+            val gives = list(m.optJSONObject("architecture")?.optJSONArray("output_modalities"))
+            val kind = text("kind").ifBlank { if (gives == listOf("audio")) "speak" else "chat" }
             Model(
                 m.getString("id"),
                 meta.optBoolean("ready", true),
                 meta.optInt("n_ctx"),
-                text("kind").ifBlank { "chat" },
+                kind,
                 s.baseUrl,
                 s.name,
                 efforts = Thinking.sorted(efforts),
@@ -167,6 +175,8 @@ object Gateway {
                 agent = text("agent"),
                 opens = text("model"),
                 heartbeat = meta.optDouble("heartbeat", 0.0),
+                speaks = kind == "speak" || "audio" in gives,
+                languages = list(meta.optJSONArray("languages")),
             )
         }
     }
@@ -610,6 +620,21 @@ object Gateway {
         }
     }
 
+    /** [text] said by [m] (`/audio/speech`; llama-server and llamatop), as a WAV; [lang]: for a voice that knows several. */
+    suspend fun speak(m: Model, text: String, lang: String?): ByteArray = withContext(Dispatchers.IO) {
+        val s = Prefs.current.servers.firstOrNull { it.baseUrl == m.server } ?: throw GatewayError("Its server isn't in the settings any more")
+        val body = JSONObject().put("model", m.id).put("input", text).put("response_format", "wav")
+        if (!lang.isNullOrBlank()) body.put("lang", lang)
+        stoppable {
+            friendly(s) {
+                call(request(s, "/audio/speech").post(body.toString().toRequestBody("application/json".toMediaType())).build()).execute().use { r ->
+                    if (!r.isSuccessful) throw failure(r)
+                    r.body!!.bytes()
+                }
+            }
+        }
+    }
+
     /**
      * A web search through DuckDuckGo's plain HTML results (no key, nothing to run): the top results'
      * titles, links and snippets, as text for the model.
@@ -684,7 +709,9 @@ object Models {
     /** The models to chat with. */
     val chat get() = list.filter { it.isChat }
     /** A server's speech-to-text model, when one lists one (llamatop tags it). */
-    val transcriber get() = list.firstOrNull { !it.isChat }
+    val transcriber get() = list.firstOrNull { it.kind == "transcribe" }
+    /** What reads answers aloud on the user's own computer: a voice first, else a chat model that speaks. Never a cloud server's. */
+    val speaker get() = list.filter { it.speaks && Local.of(it) }.let { all -> all.firstOrNull { it.kind == "speak" } ?: all.firstOrNull() }
     /** The model picked in [p], as its server lists it (null while it isn't listed). */
     fun picked(p: Settings = Prefs.current): Model? = list.firstOrNull { it.id == p.model && (p.server.isBlank() || it.server == p.server) }
     /** Listed at least once (so a missing speech model means there is none). */

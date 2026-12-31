@@ -591,6 +591,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
     }
 
     fun stop() {
+        Aloud.stop(this)
         if (busy || paused) hush()
         held = false
         paused = false
@@ -605,6 +606,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
     }
 
     fun close() {
+        Aloud.stop(this)
         if (busy || paused) hush()
         scope.cancel()
     }
@@ -622,6 +624,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
      */
     fun leave() {
         onScreen = false
+        Aloud.stop(this)
         if (!busy) return close()
         scope.launch {
             // An answer can be followed by the message the user sent meanwhile: idle twice in a row means done.
@@ -783,7 +786,10 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
         when (e) {
             is Event.Text -> {
                 e.reasoning?.let { r.reasoning += it }
-                e.content?.let { r.content += it }
+                e.content?.let {
+                    r.content += it
+                    Aloud.heard(this, r)
+                }
             }
             is Event.ToolDelta -> {
                 while (r.toolCalls.size <= e.index) r.toolCalls += ToolCall("call_${round}_${r.toolCalls.size}", "")
@@ -953,6 +959,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
             var next: ToolCall? = null
             var done = false
             Answering.started()
+            Aloud.begins(this@Conversation)
             try {
                 hushing?.join()
                 // Set when the context filled up: older results were cut, and the next round answers without tools.
@@ -1019,6 +1026,7 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                     steps++
                     // Qwen answers start with a blank line after thinking: drop it.
                     r.content = r.content.trim()
+                    Aloud.heard(this@Conversation, r, done = true)
                     if (r.toolCalls.isEmpty()) break
                     if (last) {
                         // Told to answer without tools, it called some anyway: they don't run, and the answer ends here.
@@ -1092,7 +1100,10 @@ class Conversation(val task: Task, val id: String = java.util.UUID.randomUUID().
                 if (more || by != null) Answering.bridge()
                 Answering.ended()
                 // A newer answer may already be running: it owns `busy` now.
-                if (job === me || job == null) busy = false
+                if (job === me || job == null) {
+                    busy = false
+                    Aloud.over(this@Conversation)
+                }
                 if (!busy) Live.answering.remove(this@Conversation)
                 save()
                 if (job === me && !held && reply?.error == null) nameIt()
